@@ -1,4 +1,5 @@
 """Pinned CLI invocation and event normalization."""
+import json
 import re
 
 MODELS = {
@@ -9,24 +10,33 @@ MODELS = {
     "claude-fable-5-2": "claude",
 }
 EFFORTS = ("low", "medium", "high", "xhigh")
-CREDENTIALS = {"codex": "OPENAI_API_KEY", "claude": "ANTHROPIC_API_KEY"}
 MIN_VERSIONS = {"codex": (0, 164, 0), "claude": (2, 1, 321)}
 
 
-def command(provider, model, effort):
+def codex_permissions(private_paths=()):
+    paths = ['":root"="deny"', '":minimal"="read"', '":workspace_roots"={"."="write"}']
+    paths.extend(f'{json.dumps(str(path), ensure_ascii=False)}="deny"' for path in sorted(set(private_paths))
+                 if str(path) != "/")
+    return ['default_permissions="tarai"', "permissions.tarai.filesystem={" + ",".join(paths) + "}"]
+
+
+def command(provider, model, effort, private_paths=()):
     if provider == "codex":
         return [
             "codex", "-a", "never", "exec", "--json", "--color", "never",
             "--ephemeral", "--ignore-user-config", "--ignore-rules", "--skip-git-repo-check",
-            # The CLI runs as an unprivileged user in a disposable, mount-free container.
-            "--sandbox", "danger-full-access",
             "--disable", "memories", "--disable", "plugins", "--disable", "multi_agent",
+            "--disable", "hooks", "--disable", "shell_snapshot", "--disable", "apps",
+            "--disable", "in_app_browser", "--enable", "skip_host_skill_discovery",
+            *[arg for setting in codex_permissions(private_paths) for arg in ("-c", setting)],
             "-c", 'web_search="disabled"',
-            "-c", 'shell_environment_policy.exclude=["OPENAI_API_KEY"]',
+            "-c", "allow_login_shell=false",
+            "-c", 'cli_auth_credentials_store="file"',
             "--model", model, "-c", f'model_reasoning_effort="{effort}"', "-",
         ]
     return [
-        "claude", "-p", "--bare", "--no-session-persistence", "--no-chrome",
+        "claude", "-p", "--safe-mode", "--restricted", "--no-session-persistence", "--no-chrome",
+        "--settings", '{"autoMemoryEnabled":false,"crossSessionInbound":"refuse"}',
         "--strict-mcp-config", "--setting-sources", "", "--disable-slash-commands",
         "--tools", "Bash,Read,Edit,Write,Glob,Grep",
         "--allowedTools", "Bash(./desk *),Read,Edit,Write,Glob,Grep",

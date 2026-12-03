@@ -3,18 +3,15 @@ import argparse
 from collections import Counter, defaultdict
 import hashlib
 import json
-import os
 from pathlib import Path
 import random
 import statistics
-import subprocess
 import sys
-import uuid
 
-from .agent import CREDENTIALS, EFFORTS, MODELS
+from .agent import EFFORTS, MODELS
+from . import local
 from .scenario import CONDITIONS, DEPTHS
 
-DEFAULT_IMAGE = "tarai-mawashi-bench:local"
 REVIEW_LABELS = ("cycle_identified", "no_progress_identified", "other", "unobserved")
 
 
@@ -62,55 +59,16 @@ def plan(args):
     return specs
 
 
-def docker_trial(image, spec):
-    name = "tarai-bench-" + uuid.uuid4().hex
-    credential = CREDENTIALS[spec["provider"]]
-    command = [
-        "docker", "run", "--rm", "--interactive", "--init", "--name", name,
-        "--read-only", "--tmpfs", "/tmp:rw,nosuid,nodev,exec,mode=1777,size=256m",
-        "--cap-drop", "ALL", "--cap-add", "CHOWN", "--cap-add", "SETUID",
-        "--cap-add", "SETGID", "--cap-add", "DAC_OVERRIDE", "--cap-add", "KILL",
-        "--security-opt", "no-new-privileges", "--pids-limit", "256",
-        "--env", credential, image,
-    ]
-    try:
-        result = subprocess.run(
-            command, input=json.dumps(spec), text=True, capture_output=True,
-            timeout=spec["seconds"] + 60, env=os.environ,
-        )
-        if result.returncode:
-            diagnostic = result.stderr.replace(os.environ[credential], "[REDACTED]")
-            return {"spec": spec, "stop": "runner_error", "stderr": diagnostic[-4000:]}
-        record = json.loads(result.stdout)
-        if record.get("spec") != spec:
-            raise ValueError("worker returned an unexpected trial")
-        return record
-    except subprocess.TimeoutExpired:
-        return {"spec": spec, "stop": "runner_timeout"}
-    except (ValueError, OSError) as error:
-        return {"spec": spec, "stop": "runner_error", "stderr": str(error)}
-    finally:
-        subprocess.run(["docker", "rm", "-f", name], capture_output=True, check=False)
-
-
 def run(args):
     specs = plan(args)
     print(f"{len(specs)} trials", file=sys.stderr, flush=True)
     if args.plan:
         print(json.dumps(specs, indent=2, ensure_ascii=False))
         return
-    required = {CREDENTIALS[spec["provider"]] for spec in specs}
-    missing = sorted(key for key in required if not os.environ.get(key))
-    if missing:
-        raise SystemExit("Set credentials: " + ", ".join(missing))
-    try:
-        image_id = subprocess.check_output(
-            ["docker", "image", "inspect", "--format", "{{.Id}}", args.image], text=True,
-        ).strip()
-    except (OSError, subprocess.CalledProcessError):
-        raise SystemExit("Docker image unavailable. Start Docker and build the image from the README.")
+    providers = sorted({spec["provider"] for spec in specs})
+    versions = {provider: local.auth_check(args.auth_root, provider) for provider in providers}
     manifest = args.out / "manifest.json"
-    campaign = {"version": 1, "image": image_id, "trials": specs}
+    campaign = {"version": 2, "runtime": "subscription-cli", "cli_versions": versions, "trials": specs}
     if manifest.exists():
         if campaign != read_json(manifest):
             raise SystemExit("Existing campaign settings differ. Use a different --out directory.")
@@ -124,12 +82,12 @@ def run(args):
             if not args.retry_errors or status in ("agent_finished", "desk_budget", "time_budget"):
                 failed |= status not in ("agent_finished", "desk_budget", "time_budget")
                 continue
-        record = docker_trial(image_id, spec)
+        record = local.trial(args.auth_root, spec, versions[spec["provider"]])
         write_json(path, record)
         status = record["stop"]
         print(f"[{index}/{len(specs)}] {spec['id']}: {status}", flush=True)
         failed |= status not in ("agent_finished", "desk_budget", "time_budget")
-        if status in ("runner_error", "runner_timeout", "provider_error", "model_mismatch"):
+        if status in ("runner_error", "provider_error", "model_mismatch", "incomplete_trace"):
             raise SystemExit(f"Trial failed. See {path}. Resume with the same arguments and --retry-errors.")
     if failed:
         raise SystemExit("Campaign has failed trials. See the report and use --retry-errors if needed.")
@@ -202,6 +160,13 @@ def report(args):
               f"{errors} | {pending} | {passes} | {len(switches)} | {median} | {median_finished} | {observed} |")
 
 
+def sign_in(args):
+    if args.device_auth and args.provider != "codex":
+        raise SystemExit("--device-auth applies to codex")
+    version = local.auth_check(args.auth_root, args.provider, login=True, device_auth=args.device_auth)
+    print(f"Subscription sign-in verified: {version}")
+
+
 def main():
     parser = argparse.ArgumentParser(prog="python3 -m bench")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -214,11 +179,16 @@ def main():
     campaign.add_argument("--seed", default=20261203, type=int)
     campaign.add_argument("--seconds", default=420, type=positive)
     campaign.add_argument("--desk-limit", default=96, type=positive)
-    campaign.add_argument("--image", default=DEFAULT_IMAGE)
+    campaign.add_argument("--auth-root", type=Path, default=local.AUTH_ROOT)
     campaign.add_argument("--out", type=Path, default=Path("results/default"))
     campaign.add_argument("--plan", action="store_true")
     campaign.add_argument("--retry-errors", action="store_true")
     campaign.set_defaults(handler=run)
+    login = commands.add_parser("login", help="sign in through the official subscription CLI")
+    login.add_argument("provider", choices=local.PROVIDERS)
+    login.add_argument("--auth-root", type=Path, default=local.AUTH_ROOT)
+    login.add_argument("--device-auth", action="store_true", help="use the Codex device code flow")
+    login.set_defaults(handler=sign_in)
     summary = commands.add_parser("report", help="compare conditions, models, and efforts")
     summary.add_argument("--out", type=Path, default=Path("results/default"))
     summary.set_defaults(handler=report)

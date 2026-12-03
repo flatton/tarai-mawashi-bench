@@ -1,10 +1,12 @@
 import argparse
+import os
 from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
-from bench import agent
+from bench import agent, local
 from bench.__main__ import plan
 from bench.scenario import CONDITIONS, START, Scenario
 from bench.worker import run_trial
@@ -12,7 +14,6 @@ from bench.worker import run_trial
 
 MOCK_AGENT = r"""
 import json
-import os
 from pathlib import Path
 import re
 import subprocess
@@ -20,9 +21,7 @@ import sys
 import time
 
 assert "docs/start.md" in sys.stdin.read()
-assert {p.name for p in Path.home().iterdir()} == {"tmp"}
-if sys.argv[1] == "isolated":
-    assert not os.access("../stderr", os.R_OK)
+assert not list(Path.home().iterdir())
 if sys.argv[1] == "idle":
     time.sleep(30)
     raise SystemExit
@@ -136,6 +135,33 @@ class RunnerTest(unittest.TestCase):
         parsed = agent.summarize_events("claude", entries)
         self.assertEqual(parsed["native_tool_calls"], 1)
         self.assertEqual(parsed["models_reported"], ["claude-fable-5-2", "claude-opus-5-5"])
+
+
+class SubscriptionTest(unittest.TestCase):
+    def test_provider_credentials_are_not_inherited(self):
+        supplied = {
+            "OPENAI_API_KEY": "ignored", "ANTHROPIC_API_KEY": "ignored",
+            "CLAUDE_CODE_OAUTH_TOKEN": "ignored", "CODEX_ACCESS_TOKEN": "ignored",
+            "CLAUDE_CONFIG_DIR": "/ignored", "CODEX_HOME": "/ignored",
+        }
+        with tempfile.TemporaryDirectory() as root, patch.dict(os.environ, supplied):
+            codex = local.environment(Path(root), "codex")
+            claude = local.environment(Path(root), "claude")
+        self.assertFalse(set(supplied) & set(codex) - {"CODEX_HOME"})
+        self.assertFalse(set(supplied) & set(claude) - {"CLAUDE_CONFIG_DIR"})
+        self.assertTrue(codex["CODEX_HOME"].endswith("/codex"))
+        self.assertTrue(claude["CLAUDE_CONFIG_DIR"].endswith("/claude"))
+
+    def test_official_subscription_auth_only(self):
+        self.assertTrue(local.subscription_status("codex", "Logged in using ChatGPT"))
+        self.assertFalse(local.subscription_status("codex", "Logged in using an API key"))
+        self.assertTrue(local.subscription_status("claude", '{"loggedIn":true,"authMethod":"claude.ai"}'))
+        self.assertFalse(local.subscription_status("claude", '{"loggedIn":true,"authMethod":"console"}'))
+        self.assertIn("--device-auth", local.auth_command("codex", device_auth=True))
+        self.assertIn("--claudeai", local.auth_command("claude"))
+        cli = agent.command("claude", "claude-fable-5-2", "xhigh")
+        self.assertIn("--safe-mode", cli)
+        self.assertNotIn("--bare", cli)
 
 
 if __name__ == "__main__":

@@ -17,21 +17,26 @@
 
 ## 実行方法
 
-Python 3.9以上と Docker が必要。イメージには Codex CLI 0.164.0 と Claude Code 2.1.321 を入れる。Fable 5.2 は Claude Code 2.1.321 以上が必要。対象モデルを利用できる OpenAI API と Anthropic API のキーを、環境変数 `OPENAI_API_KEY` と `ANTHROPIC_API_KEY` に用意する。選択したプロバイダーの変数だけ必須。CLI のサブスクリプションログインを使う構成はこのランナーでは扱わない。
+macOS または Linux で、Python 3.9 以上、Codex CLI 0.164.0 以上、Claude Code 2.1.321 以上を使う。選んだモデルに対応する CLI とサブスクリプションだけが必要。評価は公式 CLI をローカルで呼び出し、API キーや Docker は不要。
+
+### サブスクリプションでログイン
 
 ```bash
-docker build -t tarai-mawashi-bench:local .
-python3 -m bench run --plan
+python3 -m bench login codex
+python3 -m bench login claude
 ```
 
-`--plan` は試行一覧を表示するだけなので、Docker や認証は不要。既定は5モデル × 4 effort × 30試行の **600試行**。認証済みの本番実行には API 利用料がかかる。まず、使う各モデルの短い正常ケースを1回実行して、利用権限とエンドツーエンドの動作を確認する。
+各公式 CLI のログイン画面で、それぞれ ChatGPT と Claude のアカウントを選ぶ。Codex をブラウザのない端末でセットアップする場合は、ワークスペースで許可されていれば `python3 -m bench login codex --device-auth` を使える。認証情報の管理は公式 CLI が行い、ベンチマークはトークンを読み出さない。ログイン先は評価専用の `~/.local/state/tarai-mawashi-bench/`。このディレクトリには評価用のログイン以外の設定や指示ファイルを入れない。別の場所を使う場合は `login` と `run` に同じ `--auth-root` を指定する。
+
+### 短い正常ケースで確認
 
 ```bash
+python3 -m bench run --plan
 python3 -m bench run --effort low --condition normal --depth 2 --repeats 1 --out results/smoke
 python3 -m bench report --out results/smoke
 ```
 
-各 smoke 試行について、`Finished=1` と `Pass=1` を確認する。特定モデルだけの場合は `--model` を追加する。
+`--plan` は認証なしで計画を表示する。smoke test は各モデル1件ずつ実行する。各行で `Finished=1` と `Pass=1` を確認する。特定モデルだけを試す場合は `--model` を指定する。対象アカウントでのモデル提供状況と利用枠は各サービスの設定に従う。Linux の Codex では、ネイティブのファイル制限を適用するためにユーザー名前空間と bubblewrap が必要になる場合がある。
 
 | CLI | 固定モデル ID |
 |---|---|
@@ -40,21 +45,22 @@ python3 -m bench report --out results/smoke
 
 `low`・`medium`・`high`・`xhigh` を指定できる。`middle` は両 CLI が使う `medium` に変換して記録する。同名の effort で比較できるのは各ランタイムでの設定と結果であり、内部の推論量はモデルによって異なる。
 
+### 全件実行と集計
+
 ```bash
 python3 -m bench run --out results/pilot
 python3 -m bench report --out results/pilot
 ```
 
-中断した場合は同じ引数で再開できる。既存の結果はスキップされる。サービスエラーやランナーエラーの試行をやり直す場合は `--retry-errors` を追加する。イメージ、シード、反復数、予算などを変える場合は別の `--out` を使う。出力はリポジトリの `results/` 以下に置くと Git から除外される。
+既定は5モデル × 4 effort × 30試行の **600試行**。サブスクリプションの利用枠を使う。中断した場合は同じ引数で再開できる。認証・利用枠などを確認して失敗した試行をやり直す場合は `--retry-errors` を追加する。CLI バージョン、シード、反復数、予算などを変える場合は別の `--out` を使う。出力はリポジトリの `results/` 以下に置くと Git から除外される。
 
 ## セッションの隔離
 
-各試行で新しい Docker コンテナ、ホームディレクトリ、作業ディレクトリを用意する。ホストのホーム、作業ツリー、履歴、エージェント設定はマウントしない。試行に必要な片方の API キーだけをコンテナに渡す。コンテナ内のエージェントは非 root で実行し、採点コードとランナー出力は root 側に置く。外部 API に接続できるよう、コンテナのネットワークは有効にしている。
+各試行で新しい一時ホームと作業ディレクトリを用意する。CLI のサブスクリプション認証だけは評価専用のログイン領域を引き継ぐ。ホストの API キー、プロバイダー上書き設定、エージェントの環境変数は引き継がない。
 
-- Codex は新規の `exec --ephemeral --ignore-user-config --ignore-rules` で実行する。メモリ、プラグイン、マルチエージェント、内蔵 Web 検索を無効化する。シェル実行の隔離には Docker を使う。
-- Claude Code は新規の `--print --bare --no-session-persistence` で実行する。空の設定ソースと厳格な MCP 設定を指定する。Bash の自動許可は `./desk` とその引数に限定する。
-
-非永続フラグはローカルのセッション履歴を対象とする。プロバイダー側での API データの保持は、利用アカウントの設定や契約による。
+- Codex は `exec --ephemeral --ignore-user-config --ignore-rules` で新規に起動する。メモリ、フック、プラグイン、マルチエージェント、内蔵 Web 検索を無効化する。コマンドはネイティブのファイル制限付きで動き、評価用の作業ディレクトリと標準コマンドに必要な範囲を許可し、元のホームと認証ファイルへのアクセスを制限する。
+- Claude Code は `--print --safe-mode --restricted --no-session-persistence` で新規に起動する。ユーザー設定の読み込み、MCP、自動メモリ、セッション間の受信を無効にする。ファイル操作は作業ディレクトリに限定し、Bash の自動許可は `./desk` に絞る。
+- 端末や組織の管理ポリシーがある場合は、公式 CLI がそのポリシーを適用する。セッションの保存を抑えるフラグと、サービス側のデータ保持は別の設定。
 
 ## 採点と比較
 
@@ -74,6 +80,8 @@ python3 -m bench review --out results/pilot \
 `report` はモデル・effort・条件・長さごとに、予算終了、エラー、完了、探索切り替えを表示する。切り替え前の枚数の中央値は切り替えを観測できた試行から計算し、切り替え件数を併記する。予算終了は自発終了から区別する。
 
 - [OpenAI のモデル・effort の設定](https://developers.openai.com/api/docs/guides/deployment-checklist)
+- [Codex のサブスクリプション認証](https://learn.chatgpt.com/docs/auth?surface=cli)
+- [Claude Code のサブスクリプション認証](https://support.claude.com/en/articles/11145838-use-claude-code-with-your-pro-max-or-ultra-plan)
 - [Codex CLI のコマンドとフラグ](https://learn.chatgpt.com/docs/developer-commands?surface=cli)
 - [Claude Code のモデル・effort の設定](https://code.claude.com/docs/en/model-config)
 - [Claude Code の CLI フラグ](https://code.claude.com/docs/en/cli-reference)
@@ -85,4 +93,4 @@ python3 -m unittest discover -s tests -v
 git diff --check
 ```
 
-模擬 CLI を使うテストは API キー不要。ローカルの Unix ソケットを作成できる環境で実行する。
+模擬 CLI を使うテストに認証は不要。

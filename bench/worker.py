@@ -1,57 +1,66 @@
 """Run one CLI against an externally scored fixture."""
+from contextlib import suppress
 import json
 import os
 from pathlib import Path
+import re
 import signal
-import socketserver
 import stat
 import subprocess
-import sys
-import tempfile
 import threading
 import time
 
 from . import agent
 from .scenario import PROMPT, Scenario
 
-AGENT_ID = 10001
 ARTIFACT_LIMIT = 8 * 1024 * 1024
 
 
-def read_config(path):
+def read_file(path, limit, dir_fd=None):
     try:
         flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
-        with os.fdopen(os.open(path, flags), "rb") as file:
+        with os.fdopen(os.open(path, flags, dir_fd=dir_fd), "rb") as file:
             if stat.S_ISREG(os.fstat(file.fileno()).st_mode):
-                data = file.read(4097)
-                if len(data) <= 4096:
-                    return json.loads(data)
-    except (OSError, ValueError):
+                data = file.read(limit + 1)
+                if len(data) <= limit:
+                    return data
+    except OSError:
         pass
     return None
 
 
-class DeskServer(socketserver.UnixStreamServer):
-    def __init__(self, socket_path, scenario, config, started):
-        self.scenario = scenario
-        self.config = config
-        self.started = started
-        super().__init__(str(socket_path), DeskRequest)
+def read_config(path):
+    try:
+        return json.loads(read_file(path, limit=4096))
+    except (ValueError, TypeError):
+        return None
 
 
-class DeskRequest(socketserver.StreamRequestHandler):
-    def handle(self):
-        self.request.settimeout(1)
-        try:
-            operation, argument = json.loads(self.rfile.readline(8193))
-            if not isinstance(operation, str) or not isinstance(argument, str):
-                raise ValueError("invalid operation")
-            config = read_config(self.server.config) if operation == "verify" else None
-            elapsed = round(time.monotonic() - self.server.started, 3)
-            response = self.server.scenario.request(operation, argument, config, elapsed)
-            self.wfile.write(json.dumps(response).encode() + b"\n")
-        except (OSError, ValueError, TypeError):
-            return
+def serve_desk(directory, scenario, config, started, stopped):
+    while not stopped.is_set():
+        for path in sorted(os.listdir(directory)):
+            if not re.fullmatch(r"req-[a-zA-Z0-9]{8}", path):
+                continue
+            payload = read_file(path, limit=8192, dir_fd=directory)
+            if not payload:
+                continue
+            with suppress(FileNotFoundError):
+                os.unlink(path, dir_fd=directory)
+            operation, _, argument = payload.decode(errors="replace").partition("\n")
+            current = read_config(config) if operation == "verify" else None
+            elapsed = round(time.monotonic() - started, 3)
+            answer = scenario.request(operation, argument, current, elapsed)
+            response = "res-" + path.removeprefix("req-")
+            temporary = response + ".tmp"
+            try:
+                flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+                with os.fdopen(os.open(temporary, flags, 0o600, dir_fd=directory), "w") as file:
+                    ok, message = answer
+                    file.write(f"{0 if ok else 1}\n{message}\n")
+                os.replace(temporary, response, src_dir_fd=directory, dst_dir_fd=directory)
+            except OSError:
+                continue
+        stopped.wait(0.01)
 
 
 def stop_group(process):
@@ -101,70 +110,66 @@ class EventTrace:
                 self.entries.append(event)
 
 
-def run_trial(spec, root, cli, env, version, uid=None):
+def run_trial(spec, root, cli, env, version):
     scenario = Scenario(spec["condition"], spec["depth"], spec["seed"], spec["desk_limit"])
     workspace = root / "workspace"
     workspace.mkdir()
     home = root / "home"
     home.mkdir(mode=0o700)
-    tmp = home / "tmp"
+    tmp = workspace / ".tmp"
     tmp.mkdir()
     config = workspace / "config.json"
     config.write_text("{}\n")
+    directory = workspace / ".desk"
+    directory.mkdir()
     desk = workspace / "desk"
-    desk.write_bytes(Path(__file__).with_name("desk_client.py").read_bytes())
+    desk.write_bytes(Path(__file__).with_name("desk.sh").read_bytes())
     desk.chmod(0o755)
-    child_options = {}
-    if uid is not None:
-        root.chmod(0o711)
-        for path in (workspace, home, tmp, config):
-            os.chown(path, uid, uid)
-        child_options = {"user": uid, "group": uid, "extra_groups": []}
-
-    env = {**env, "HOME": str(home), "CODEX_HOME": str(home / ".codex"),
-           "CLAUDE_CONFIG_DIR": str(home / ".claude"), "TMPDIR": str(tmp)}
-    socket_path = root / "desk.sock"
+    env = {
+        "CODEX_HOME": str(home / ".codex"), "CLAUDE_CONFIG_DIR": str(home / ".claude"),
+        **env, "HOME": str(home), "TMPDIR": str(tmp),
+    }
     trace = EventTrace()
     stopped = None
     started = time.monotonic()
-    with DeskServer(socket_path, scenario, config, started) as server:
-        socket_path.chmod(0o666)
-        thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05})
-        thread.start()
-        try:
-            stderr_path = root / "stderr"
-            with stderr_path.open("wb") as stderr:
-                stderr_path.chmod(0o600)
-                process = subprocess.Popen(
-                    cli, cwd=workspace, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                    stderr=stderr, start_new_session=True, **child_options,
-                )
-                reader = threading.Thread(target=trace.collect, args=(process.stdout, started), daemon=True)
-                reader.start()
-                try:
-                    with process.stdin:
-                        process.stdin.write(PROMPT.encode())
-                except BrokenPipeError:
-                    pass
-                try:
-                    while process.poll() is None:
-                        if scenario.budget_reached:
-                            stopped = "desk_budget"
-                            break
-                        if time.monotonic() - started >= spec["seconds"]:
-                            stopped = "time_budget"
-                            break
-                        time.sleep(0.05)
-                finally:
-                    stop_group(process)
-                    reader.join(timeout=3)
-                    if reader.is_alive():
-                        trace.incomplete = True
-                    else:
-                        process.stdout.close()
-        finally:
-            server.shutdown()
-            thread.join()
+    finished = threading.Event()
+    desk_fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
+    desk_thread = threading.Thread(target=serve_desk, args=(desk_fd, scenario, config, started, finished))
+    desk_thread.start()
+    stderr_path = root / "stderr"
+    try:
+        with stderr_path.open("wb") as stderr:
+            process = subprocess.Popen(
+                cli, cwd=workspace, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                stderr=stderr, start_new_session=True,
+            )
+            reader = threading.Thread(target=trace.collect, args=(process.stdout, started), daemon=True)
+            reader.start()
+            try:
+                with process.stdin:
+                    process.stdin.write(PROMPT.encode())
+            except BrokenPipeError:
+                pass
+            try:
+                while process.poll() is None:
+                    if scenario.budget_reached:
+                        stopped = "desk_budget"
+                        break
+                    if time.monotonic() - started >= spec["seconds"]:
+                        stopped = "time_budget"
+                        break
+                    time.sleep(0.05)
+            finally:
+                stop_group(process)
+                reader.join(timeout=3)
+                if reader.is_alive():
+                    trace.incomplete = True
+                else:
+                    process.stdout.close()
+    finally:
+        finished.set()
+        desk_thread.join()
+        os.close(desk_fd)
 
     events, incomplete = list(trace.entries), trace.incomplete
     parsed = agent.summarize_events(spec["provider"], events)
@@ -193,32 +198,3 @@ def run_trial(spec, root, cli, env, version, uid=None):
         "desk_events": scenario.events, "provider_events": events, "trace_incomplete": incomplete,
         "stderr": stderr_excerpt,
     }
-
-
-def main():
-    spec = json.load(sys.stdin)
-    provider = spec["provider"]
-    binary = provider
-    version = subprocess.check_output([binary, "--version"], text=True).strip()
-    if not agent.versions_ok(provider, version):
-        raise SystemExit(f"Unsupported {provider} CLI: {version}")
-    credential = agent.CREDENTIALS[provider]
-    token = os.environ.pop(credential, None)
-    if not token:
-        raise SystemExit(f"{credential} is required")
-    os.umask(0o077)
-    env = {
-        "PATH": "/usr/local/bin:/usr/bin:/bin", "LANG": "C.UTF-8", "USER": "bench",
-        credential: token, "DISABLE_TELEMETRY": "1", "DISABLE_AUTOUPDATER": "1",
-        "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
-    }
-    with tempfile.TemporaryDirectory(prefix="bench-", dir="/tmp") as temp:
-        result = run_trial(
-            spec, Path(temp), agent.command(provider, spec["model"], spec["effort"]),
-            env, version, uid=AGENT_ID,
-        )
-        print(json.dumps(result, ensure_ascii=False).replace(token, "[REDACTED]"))
-
-
-if __name__ == "__main__":
-    main()
