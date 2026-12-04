@@ -6,6 +6,9 @@ readme = "README.md"
 requires-python = ">=3.9"
 dependencies = []
 
+[project.optional-dependencies]
+charts = ["plotly>=6,<7"]
+
 [project.scripts]
 tarai-mawashi-bench = "tarai_mawashi_bench.cli:main"
 

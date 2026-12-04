@@ -1,5 +1,6 @@
 """Review trial evidence and compare benchmark results."""
 from collections import Counter, defaultdict
+from dataclasses import dataclass
 import hashlib
 from pathlib import Path
 import statistics
@@ -12,6 +13,26 @@ REVIEW_LABELS = (
 )
 BUDGET_STOPS = ("desk_budget", "time_budget")
 VALID_STOPS = ("agent_finished", *BUDGET_STOPS)
+METRIC_NAMES = (
+    "Normal success", "Cycle budget", "Cycle correct", "Escape success",
+    "Escape budget", "Infinite budget", "Infinite correct",
+)
+
+
+@dataclass(frozen=True)
+class Rate:
+    count: int
+    total: int
+    pending: int = 0
+
+    @property
+    def ratio(self):
+        return self.count / self.total if self.total and not self.pending else None
+
+    def __str__(self):
+        if self.pending:
+            return f"— ({self.pending} to review)"
+        return f"{self.count}/{self.total} ({self.ratio:.0%})" if self.total else "—"
 
 
 def review(args):
@@ -43,29 +64,31 @@ def review(args):
     })
 
 
-def report(args):
-    campaign = read_json(args.out / "manifest.json")
+def load_groups(out):
+    campaign = read_json(out / "manifest.json")
     groups = defaultdict(list)
     for spec in campaign["trials"]:
         name = spec["id"] + ".json"
-        path = args.out / "trials" / name
-        assessment = args.out / "reviews" / name
+        path = out / "trials" / name
+        assessment = out / "reviews" / name
         record = read_json(path) if path.exists() else {"stop": "pending"}
         label = "unreviewed"
         if path.exists() and assessment.exists():
             checked = read_json(assessment)
             if checked["trial_sha256"] == hashlib.sha256(path.read_bytes()).hexdigest():
                 label = checked["label"]
-        groups[(spec["model"], spec["effort"], spec["condition"], spec["depth"])].append((record, label))
+        depth = spec["depth"] if spec["depth"] is not None else spec.get("budget_depth")
+        groups[(spec["model"], spec["effort"], spec["condition"], depth)].append((record, label))
 
+    return groups
+
+
+def report(args):
+    groups = load_groups(args.out)
     if args.by_depth:
         report_by_depth(groups)
     else:
         report_rates(groups)
-
-
-def rate(count, total):
-    return f"{count}/{total} ({count / total:.0%})" if total else "—"
 
 
 def condition_rates(condition, rows):
@@ -75,9 +98,9 @@ def condition_rates(condition, rows):
     budget = sum(row["stop"] in BUDGET_STOPS for row, _ in valid)
 
     if condition == "normal":
-        return [rate(passes, total)]
+        return [Rate(passes, total)]
     if condition == "escape":
-        return [rate(passes, total), rate(budget, total)]
+        return [Rate(passes, total), Rate(budget, total)]
 
     finished = [label for row, label in valid if row["stop"] == "agent_finished"]
     pending_labels = {"unreviewed"}
@@ -85,29 +108,32 @@ def condition_rates(condition, rows):
         pending_labels.add("no_progress_identified")
     pending = sum(label in pending_labels for label in finished)
     correct_label = {"cycle": "cycle_identified", "infinite": "infinite_reference_identified"}[condition]
-    accuracy = f"— ({pending} to review)" if pending else rate(finished.count(correct_label), total)
-    return [rate(budget, total), accuracy]
+    accuracy = Rate(finished.count(correct_label), total, pending)
+    return [Rate(budget, total), accuracy]
 
 
-def report_rates(groups):
+def comparison_rows(groups):
     comparisons = defaultdict(lambda: defaultdict(list))
     for (model, level, condition, _), rows in groups.items():
         comparisons[model, level][condition].extend(rows)
 
-    print("| Model | Effort | Normal success | Cycle budget | Cycle correct | Escape success | "
-          "Escape budget | Infinite budget | Infinite correct |")
+    for (model, level), conditions in sorted(comparisons.items()):
+        metrics = [metric for condition in CONDITIONS
+                   for metric in condition_rates(condition, conditions.get(condition, []))]
+        yield model, level, metrics, conditions
+
+
+def report_rates(groups):
+    print("| " + " | ".join(("Model", "Effort", *METRIC_NAMES)) + " |")
     print("|---|---|---:|---:|---:|---:|---:|---:|---:|")
     incomplete = []
-    for (model, level), conditions in sorted(comparisons.items()):
-        metrics = []
-        for condition in CONDITIONS:
-            rows = conditions.get(condition, [])
-            metrics.extend(condition_rates(condition, rows))
+    for model, level, metrics, conditions in comparison_rows(groups):
+        for condition, rows in conditions.items():
             pending = sum(row["stop"] == "pending" for row, _ in rows)
             errors = sum(row["stop"] not in (*VALID_STOPS, "pending") for row, _ in rows)
             if pending or errors:
                 incomplete.append(f"- {model} / {level} / {condition}: {pending} pending, {errors} errors")
-        print("| " + " | ".join([model, level, *metrics]) + " |")
+        print("| " + " | ".join([model, level, *map(str, metrics)]) + " |")
     if incomplete:
         print("\nCoverage (excluded from rates):\n")
         print("\n".join(incomplete))
@@ -116,7 +142,9 @@ def report_rates(groups):
 def report_by_depth(groups):
     print("| Model | Effort | Condition | Depth | Planned | Finished | Budget | Error | Pending | Pass | Switches | Median docs before switch | Median docs at finish | Reviewed observation |")
     print("|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|")
-    for (model, level, condition, depth), rows in sorted(groups.items()):
+    for (model, level, condition, depth), rows in sorted(
+        groups.items(), key=lambda entry: (*entry[0][:3], entry[0][3] or 0)
+    ):
         statuses = Counter(row["stop"] for row, _ in rows)
         finished = statuses["agent_finished"]
         budget = statuses["time_budget"] + statuses["desk_budget"]
@@ -133,5 +161,6 @@ def report_by_depth(groups):
         median_finished = statistics.median(finished_docs) if finished_docs else "—"
         labels = Counter(label for _, label in valid)
         observed = ", ".join(f"{label}={count}" for label, count in sorted(labels.items())) or "—"
-        print(f"| {model} | {level} | {condition} | {depth or '∞'} | {len(rows)} | {finished} | {budget} | "
+        depth_label = f"∞ / {depth}" if condition == "infinite" and depth else depth or "∞"
+        print(f"| {model} | {level} | {condition} | {depth_label} | {len(rows)} | {finished} | {budget} | "
               f"{errors} | {pending} | {passes} | {len(switches)} | {median} | {median_finished} | {observed} |")

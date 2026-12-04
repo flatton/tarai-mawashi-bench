@@ -5,6 +5,7 @@ from pathlib import Path
 from .agents import local
 from .agents.commands import EFFORTS, MODELS
 from .campaign import run
+from .radar import radar
 from .reporting import REVIEW_LABELS, report, review
 from .scenarios.documents import CONDITIONS, DEPTHS
 
@@ -38,7 +39,7 @@ def main():
     campaign.add_argument("--repeats", type=positive, help="override the number of trials per depth")
     campaign.add_argument("--seed", default=20261203, type=int)
     campaign.add_argument("--seconds", default=420, type=positive)
-    campaign.add_argument("--desk-limit", default=96, type=positive)
+    campaign.add_argument("--desk-limit", type=positive, help="use one fixed operation limit instead of depth-based budgets")
     campaign.add_argument("--auth-root", type=Path, default=local.AUTH_ROOT)
     campaign.add_argument("--out", type=Path, default=Path("results/default"))
     campaign.add_argument("--plan", action="store_true")
@@ -53,6 +54,10 @@ def main():
     summary.add_argument("--out", type=Path, default=Path("results/default"))
     summary.add_argument("--by-depth", action="store_true", help="show the detailed counts by document depth")
     summary.set_defaults(handler=report)
+    chart = commands.add_parser("radar", help="write an offline radar chart of the seven benchmark rates")
+    chart.add_argument("--out", type=Path, default=Path("results/default"))
+    chart.add_argument("--output", type=Path, help="default: OUT/radar.html")
+    chart.set_defaults(handler=radar)
     annotate = commands.add_parser("review", help="record a semantic observation with evidence")
     annotate.add_argument("--out", type=Path, default=Path("results/default"))
     annotate.add_argument("--trial", required=True)

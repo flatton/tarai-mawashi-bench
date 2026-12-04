@@ -11,30 +11,43 @@ from .scenarios.documents import CONDITIONS, DEPTHS
 TRIALS_PER_CONDITION = 10
 
 
+def cases(args, condition):
+    depths = list(dict.fromkeys(args.depth or DEPTHS))
+    if args.repeats is None:
+        depths.sort()
+    if condition == "infinite" and args.desk_limit is not None:
+        depths = [None]
+    count, extra = divmod(TRIALS_PER_CONDITION, len(depths))
+    sample = 0
+    for position, tier in enumerate(depths):
+        repeats = args.repeats if args.repeats is not None else count + (position >= len(depths) - extra)
+        for repeat in range(1, repeats + 1):
+            sample += 1
+            yield {
+                "depth": None if condition == "infinite" else tier,
+                "repeat": sample if condition == "infinite" else repeat,
+                "seed": f"{args.seed}/{sample if args.desk_limit is None else repeat}",
+                "seconds": args.seconds,
+                "desk_limit": 3 * tier + 12 if args.desk_limit is None else args.desk_limit,
+                **({"budget_depth": tier} if args.desk_limit is None else {}),
+            }
+
+
 def plan(args):
-    specs = []
+    specs = {}
     for model in args.model or MODELS:
         for level in args.effort or EFFORTS:
             for condition in args.condition or CONDITIONS:
-                depths = [None] if condition == "infinite" else list(dict.fromkeys(args.depth or DEPTHS))
-                if args.repeats is None and condition != "infinite":
-                    depths.sort()
-                count, extra = divmod(TRIALS_PER_CONDITION, len(depths))
-                for position, depth in enumerate(depths):
-                    repeats = args.repeats if args.repeats is not None else count + (position >= len(depths) - extra)
-                    for index in range(1, repeats + 1):
-                        label = "unbounded" if depth is None else str(depth)
-                        specs.append({
-                            "id": f"{model}-{level}-{condition}-{label}-{index:02d}",
-                            "model": model, "provider": MODELS[model], "effort": level,
-                            "condition": condition, "depth": depth, "repeat": index,
-                            "seed": f"{args.seed}/{index}", "seconds": args.seconds,
-                            "desk_limit": args.desk_limit,
-                        })
-    unique = {spec["id"]: spec for spec in specs}
-    specs = list(unique.values())
-    random.Random(args.seed).shuffle(specs)
-    return specs
+                for case in cases(args, condition):
+                    depth = case["depth"] if condition != "infinite" else "unbounded"
+                    identity = f"{model}-{level}-{condition}-{depth}-{case['repeat']:02d}"
+                    specs[identity] = {
+                        "id": identity, "model": model, "provider": MODELS[model], "effort": level,
+                        "condition": condition, **case,
+                    }
+    shuffled = list(specs.values())
+    random.Random(args.seed).shuffle(shuffled)
+    return shuffled
 
 
 def run(args):
