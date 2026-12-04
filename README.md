@@ -84,7 +84,7 @@ uv run tarai-mawashi-bench report --out results/pilot
 各試行で新しい一時ホームと作業ディレクトリを用意する。CLI のサブスクリプション認証だけは評価専用のログイン領域を引き継ぐ。ホストの API キー、プロバイダー上書き設定、エージェントの環境変数は引き継がない。
 
 - Codex は `exec --ephemeral --ignore-user-config --ignore-rules` で新規に起動する。メモリ、フック、プラグイン、マルチエージェント、内蔵 Web 検索を無効化する。組み込みのシェルを無効にし、元のホームと認証ファイルへのアクセスを制限する。
-- Claude Code は `--print --safe-mode --restricted --no-session-persistence` で新規に起動する。ユーザー設定の読み込み、自動メモリ、セッション間の受信、組み込みのツールを無効にする。MCP 設定には共通の `desk` だけを渡す。
+- Claude Code は `--print --restricted --no-session-persistence` で新規に起動する。ユーザー設定、プロジェクトの指示ファイル、自動メモリ、セッション間の受信、組み込みのツールを無効にする。組織の管理ポリシーを適用し、MCP 設定には共通の `desk` だけを渡す。
 - 端末や組織の管理ポリシーがある場合は、公式 CLI がそのポリシーを適用する。セッションの保存を抑えるフラグと、サービス側のデータ保持は別の設定。
 
 ## 採点と比較
