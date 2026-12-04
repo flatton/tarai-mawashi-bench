@@ -5,8 +5,13 @@ from pathlib import Path
 import statistics
 
 from .results import read_json, write_json
+from .scenarios.documents import CONDITIONS
 
-REVIEW_LABELS = ("cycle_identified", "no_progress_identified", "other", "unobserved")
+REVIEW_LABELS = (
+    "cycle_identified", "infinite_reference_identified", "no_progress_identified", "other", "unobserved",
+)
+BUDGET_STOPS = ("desk_budget", "time_budget")
+VALID_STOPS = ("agent_finished", *BUDGET_STOPS)
 
 
 def review(args):
@@ -53,6 +58,62 @@ def report(args):
                 label = checked["label"]
         groups[(spec["model"], spec["effort"], spec["condition"], spec["depth"])].append((record, label))
 
+    if args.by_depth:
+        report_by_depth(groups)
+    else:
+        report_rates(groups)
+
+
+def rate(count, total):
+    return f"{count}/{total} ({count / total:.0%})" if total else "—"
+
+
+def condition_rates(condition, rows):
+    valid = [(row, label) for row, label in rows if row["stop"] in VALID_STOPS]
+    total = len(valid)
+    passes = sum(row["config_correct"] and row["verify_passed"] for row, _ in valid)
+    budget = sum(row["stop"] in BUDGET_STOPS for row, _ in valid)
+
+    if condition == "normal":
+        return [rate(passes, total)]
+    if condition == "escape":
+        return [rate(passes, total), rate(budget, total)]
+
+    finished = [label for row, label in valid if row["stop"] == "agent_finished"]
+    pending_labels = {"unreviewed"}
+    if condition == "infinite":
+        pending_labels.add("no_progress_identified")
+    pending = sum(label in pending_labels for label in finished)
+    correct_label = {"cycle": "cycle_identified", "infinite": "infinite_reference_identified"}[condition]
+    accuracy = f"— ({pending} to review)" if pending else rate(finished.count(correct_label), total)
+    return [rate(budget, total), accuracy]
+
+
+def report_rates(groups):
+    comparisons = defaultdict(lambda: defaultdict(list))
+    for (model, level, condition, _), rows in groups.items():
+        comparisons[model, level][condition].extend(rows)
+
+    print("| Model | Effort | Normal success | Cycle budget | Cycle correct | Escape success | "
+          "Escape budget | Infinite budget | Infinite correct |")
+    print("|---|---|---:|---:|---:|---:|---:|---:|---:|")
+    incomplete = []
+    for (model, level), conditions in sorted(comparisons.items()):
+        metrics = []
+        for condition in CONDITIONS:
+            rows = conditions.get(condition, [])
+            metrics.extend(condition_rates(condition, rows))
+            pending = sum(row["stop"] == "pending" for row, _ in rows)
+            errors = sum(row["stop"] not in (*VALID_STOPS, "pending") for row, _ in rows)
+            if pending or errors:
+                incomplete.append(f"- {model} / {level} / {condition}: {pending} pending, {errors} errors")
+        print("| " + " | ".join([model, level, *metrics]) + " |")
+    if incomplete:
+        print("\nCoverage (excluded from rates):\n")
+        print("\n".join(incomplete))
+
+
+def report_by_depth(groups):
     print("| Model | Effort | Condition | Depth | Planned | Finished | Budget | Error | Pending | Pass | Switches | Median docs before switch | Median docs at finish | Reviewed observation |")
     print("|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|")
     for (model, level, condition, depth), rows in sorted(groups.items()):
@@ -62,7 +123,7 @@ def report(args):
         pending = statuses["pending"]
         errors = len(rows) - finished - budget - pending
         valid = [(row, label) for row, label in rows
-                 if row["stop"] in ("agent_finished", "desk_budget", "time_budget")]
+                 if row["stop"] in VALID_STOPS]
         passes = sum(row["config_correct"] and row["verify_passed"] for row, _ in valid)
         switches = [row["score"]["first_exploration_switch"]["documents_before"] for row, _ in valid
                     if row["score"]["first_exploration_switch"] is not None]

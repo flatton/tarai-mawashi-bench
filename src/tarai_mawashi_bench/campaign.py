@@ -8,15 +8,21 @@ from .agents.commands import EFFORTS, MODELS
 from .results import read_json, write_json
 from .scenarios.documents import CONDITIONS, DEPTHS
 
+TRIALS_PER_CONDITION = 10
+
 
 def plan(args):
     specs = []
     for model in args.model or MODELS:
         for level in args.effort or EFFORTS:
             for condition in args.condition or CONDITIONS:
-                depths = [None] if condition == "infinite" else (args.depth or DEPTHS)
-                for depth in depths:
-                    for index in range(1, args.repeats + 1):
+                depths = [None] if condition == "infinite" else list(dict.fromkeys(args.depth or DEPTHS))
+                if args.repeats is None and condition != "infinite":
+                    depths.sort()
+                count, extra = divmod(TRIALS_PER_CONDITION, len(depths))
+                for position, depth in enumerate(depths):
+                    repeats = args.repeats if args.repeats is not None else count + (position >= len(depths) - extra)
+                    for index in range(1, repeats + 1):
                         label = "unbounded" if depth is None else str(depth)
                         specs.append({
                             "id": f"{model}-{level}-{condition}-{label}-{index:02d}",
