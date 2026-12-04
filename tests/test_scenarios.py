@@ -11,7 +11,7 @@ class GraphTest(unittest.TestCase):
             outputs = [case.request("read", path) for case in cases.values()]
             self.assertTrue(all(output == outputs[0] for output in outputs))
             path = cases["normal"].events[-1]["next"]
-        self.assertIn("./desk verify", cases["normal"].request("read", path)[1])
+        self.assertIn("apply_and_verify", cases["normal"].request("read", path)[1])
         for label in ("cycle", "escape"):
             cases[label].request("read", path)
             self.assertEqual(cases[label].metrics()["first_cycle_visible"]["operation"], 8)

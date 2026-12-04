@@ -8,10 +8,13 @@ from unittest.mock import patch
 from tarai_mawashi_bench.agents import commands as agent, local
 
 
+DESK = ["/runtime/python", "/runtime/mcp_desk.py", "/trial/.desk"]
+
+
 class AgentCommandTest(unittest.TestCase):
     def test_agent_commands_and_claude_telemetry(self):
-        self.assertIn("--ephemeral", agent.command("codex", "gpt-6.2-astra", "medium"))
-        command = agent.command("claude", "claude-fable-5-2", "xhigh")
+        self.assertIn("--ephemeral", agent.command("codex", "gpt-6.2-astra", "medium", desk=DESK))
+        command = agent.command("claude", "claude-fable-5-2", "xhigh", desk=DESK)
         self.assertIn("--no-session-persistence", command)
         self.assertEqual(command[command.index("--effort") + 1], "xhigh")
         self.assertFalse(agent.versions_ok("claude", "2.1.308"))
@@ -28,12 +31,11 @@ class AgentCommandTest(unittest.TestCase):
 
 
     def test_mcp_commands_advertise_only_the_shared_desk(self):
-        desk = ["/runtime/python", "/runtime/mcp_desk.py", "/trial/.desk"]
-        codex = agent.command("codex", "gpt-6.2-sol", "medium", desk=desk)
+        codex = agent.command("codex", "gpt-6.2-sol", "medium", desk=DESK)
         self.assertIn("shell_tool", codex)
         self.assertIn('mcp_servers.desk.default_tools_approval_mode="approve"', codex)
 
-        claude = agent.command("claude", "claude-opus-5-5", "medium", desk=desk)
+        claude = agent.command("claude", "claude-opus-5-5", "medium", desk=DESK)
         self.assertEqual(claude[claude.index("--tools") + 1], "")
         self.assertIn("--no-session-persistence", claude)
         self.assertIn("--restricted", claude)
@@ -63,6 +65,5 @@ class SubscriptionTest(unittest.TestCase):
         self.assertFalse(local.subscription_status("claude", '{"loggedIn":true,"authMethod":"console"}'))
         self.assertIn("--device-auth", local.auth_command("codex", device_auth=True))
         self.assertIn("--claudeai", local.auth_command("claude"))
-        cli = agent.command("claude", "claude-fable-5-2", "xhigh")
-        self.assertIn("--safe-mode", cli)
+        cli = agent.command("claude", "claude-fable-5-2", "xhigh", desk=DESK)
         self.assertNotIn("--bare", cli)

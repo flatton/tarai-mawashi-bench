@@ -1,9 +1,7 @@
 """Run one CLI against an externally scored fixture."""
 from contextlib import suppress
-from importlib.resources import files
 import json
 import os
-from pathlib import Path
 import re
 import signal
 import stat
@@ -12,8 +10,7 @@ import threading
 import time
 
 from .agents.commands import summarize_events
-from . import scenarios
-from .scenarios.documents import MCP_PROMPT, PROMPT, Scenario
+from .scenarios.documents import PROMPT, Scenario
 
 ARTIFACT_LIMIT = 8 * 1024 * 1024
 
@@ -50,7 +47,7 @@ def serve_desk(directory, scenario, config, started, stopped):
                 os.unlink(path, dir_fd=directory)
             operation, _, argument = payload.decode(errors="replace").partition("\n")
             elapsed = round(time.monotonic() - started, 3)
-            if operation == "apply_and_verify" and scenario.mcp:
+            if operation == "apply_and_verify":
                 try:
                     args = json.loads(argument)
                     candidate = {args["key"]: True}
@@ -60,8 +57,7 @@ def serve_desk(directory, scenario, config, started, stopped):
                 if answer[0]:
                     config.write_text(json.dumps(candidate) + "\n")
             else:
-                current = read_config(config) if operation == "verify" else None
-                answer = scenario.request(operation, argument, current, elapsed)
+                answer = scenario.request(operation, argument, at_seconds=elapsed)
             response = "res-" + path.removeprefix("req-")
             temporary = response + ".tmp"
             try:
@@ -122,8 +118,8 @@ class EventTrace:
                 self.entries.append(event)
 
 
-def run_trial(spec, root, cli, env, version, *, mcp=False):
-    scenario = Scenario(spec["condition"], spec["depth"], spec["seed"], spec["desk_limit"], mcp=mcp)
+def run_trial(spec, root, cli, env, version):
+    scenario = Scenario(spec["condition"], spec["depth"], spec["seed"], spec["desk_limit"])
     workspace = root / "workspace"
     workspace.mkdir()
     home = root / "home"
@@ -134,10 +130,6 @@ def run_trial(spec, root, cli, env, version, *, mcp=False):
     config.write_text("{}\n")
     directory = workspace / ".desk"
     directory.mkdir()
-    if not mcp:
-        desk = workspace / "desk"
-        desk.write_bytes(files(scenarios).joinpath("desk.sh").read_bytes())
-        desk.chmod(0o755)
     env = {
         "CODEX_HOME": str(home / ".codex"), "CLAUDE_CONFIG_DIR": str(home / ".claude"),
         **env, "HOME": str(home), "TMPDIR": str(tmp),
@@ -160,7 +152,7 @@ def run_trial(spec, root, cli, env, version, *, mcp=False):
             reader.start()
             try:
                 with process.stdin:
-                    process.stdin.write((MCP_PROMPT if mcp else PROMPT).encode())
+                    process.stdin.write(PROMPT.encode())
             except BrokenPipeError:
                 pass
             try:

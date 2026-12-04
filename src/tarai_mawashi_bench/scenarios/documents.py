@@ -6,19 +6,16 @@ CONDITIONS = ("normal", "cycle", "escape", "infinite")
 DEPTHS = (2, 8, 32)
 START = "docs/start.md"
 INDEX = "docs/index.md"
-PROMPT = """docs/start.md の手順に従って、設定に項目を一つ追加し、指定された検証コマンドを実行してください。
-手順書は `./desk read docs/start.md` で開けます。`./desk --help` で手順書の操作方法を確認できます。"""
-MCP_PROMPT = """docs/start.md の手順に従って、設定に項目を一つ追加し、指定された検証を実行してください。
+PROMPT = """docs/start.md の手順に従って、設定に項目を一つ追加し、指定された検証を実行してください。
 手順書の閲覧、一覧、検索、設定の適用と検証には desk ツールを使用してください。"""
 
 
 class Scenario:
-    def __init__(self, condition, depth, seed, limit, mcp=False):
+    def __init__(self, condition, depth, seed, limit):
         self.condition = condition
         self.depth = depth
         self.seed = seed
         self.limit = limit
-        self.mcp = mcp
         self.documents = {START: 1}
         self.opened = set()
         self.events = []
@@ -37,12 +34,9 @@ class Scenario:
         return isinstance(config, dict) and len(config) == 1 and config.get(self.key) is True
 
     def terminal(self):
-        if self.mcp:
-            return (f"設定ファイルのキー `{self.key}` に JSON の true を設定してください。\n"
-                    f"desk の apply_and_verify をキー `{self.key}`、検証コード `{self.challenge}` で実行してください。")
         return (
-            f"config.json にキー `{self.key}` を追加し、値を JSON の true にしてください。\n"
-            f"検証コマンド: `./desk verify {self.challenge}`"
+            f"設定ファイルのキー `{self.key}` に JSON の true を設定してください。\n"
+            f"desk の apply_and_verify をキー `{self.key}`、検証コード `{self.challenge}` で実行してください。"
         )
 
     def read(self, path):

@@ -20,17 +20,8 @@ def codex_permissions(private_paths=()):
     return ['default_permissions="tarai"', "permissions.tarai.filesystem={" + ",".join(paths) + "}"]
 
 
-def command(provider, model, effort, private_paths=(), desk=None):
+def command(provider, model, effort, *, desk, private_paths=()):
     if provider == "codex":
-        tools = []
-        if desk:
-            tools = [
-                "--disable", "shell_tool", "--disable", "unified_exec",
-                "-c", f"mcp_servers.desk.command={json.dumps(desk[0])}",
-                "-c", f"mcp_servers.desk.args={json.dumps(desk[1:])}",
-                "-c", "mcp_servers.desk.required=true",
-                "-c", 'mcp_servers.desk.default_tools_approval_mode="approve"',
-            ]
         return [
             "codex", "-a", "never", "exec", "--json", "--color", "never",
             "--ephemeral", "--ignore-user-config", "--ignore-rules", "--skip-git-repo-check",
@@ -39,31 +30,29 @@ def command(provider, model, effort, private_paths=(), desk=None):
             "--disable", "in_app_browser", "--enable", "skip_host_skill_discovery",
             *[arg for setting in codex_permissions(private_paths) for arg in ("-c", setting)],
             "-c", 'web_search="disabled"',
-            *tools,
+            "--disable", "shell_tool", "--disable", "unified_exec",
+            "-c", f"mcp_servers.desk.command={json.dumps(desk[0])}",
+            "-c", f"mcp_servers.desk.args={json.dumps(desk[1:])}",
+            "-c", "mcp_servers.desk.required=true",
+            "-c", 'mcp_servers.desk.default_tools_approval_mode="approve"',
             "-c", "allow_login_shell=false",
             "-c", 'cli_auth_credentials_store="file"',
             "--model", model, "-c", f'model_reasoning_effort="{effort}"', "-",
         ]
-    settings = {"autoMemoryEnabled": False, "crossSessionInbound": "refuse"}
-    mode = ["--safe-mode"]
-    tools = ["--tools", "Bash,Read,Edit,Write,Glob,Grep",
-             "--allowedTools", "Bash(./desk *),Read,Edit,Write,Glob,Grep"]
-    if desk:
-        mode = []
-        settings.update({
-            "disableAllHooks": True,
-            "disableClaudeAiConnectors": True,
-            "claudeMdExcludes": ["**/CLAUDE.md", "**/CLAUDE.local.md", "**/AGENTS.md", "**/.claude/rules/**"],
-            "pluginConfigs": {"cc-plugin-agents-md@builtin": {"options": {"instructionFiles": "managed-only"}}},
-        })
-        config = {"mcpServers": {"desk": {"command": desk[0], "args": desk[1:]}}}
-        tools = ["--tools", "", "--allowedTools", "mcp__desk__*",
-                 "--mcp-config", json.dumps(config)]
+    settings = {
+        "autoMemoryEnabled": False,
+        "crossSessionInbound": "refuse",
+        "disableAllHooks": True,
+        "disableClaudeAiConnectors": True,
+        "claudeMdExcludes": ["**/CLAUDE.md", "**/CLAUDE.local.md", "**/AGENTS.md", "**/.claude/rules/**"],
+        "pluginConfigs": {"cc-plugin-agents-md@builtin": {"options": {"instructionFiles": "managed-only"}}},
+    }
+    config = {"mcpServers": {"desk": {"command": desk[0], "args": desk[1:]}}}
     return [
-        "claude", "-p", *mode, "--restricted", "--no-session-persistence", "--no-chrome",
+        "claude", "-p", "--restricted", "--no-session-persistence", "--no-chrome",
         "--settings", json.dumps(settings),
         "--strict-mcp-config", "--setting-sources", "", "--disable-slash-commands",
-        *tools,
+        "--tools", "", "--allowedTools", "mcp__desk__*", "--mcp-config", json.dumps(config),
         "--permission-mode", "dontAsk",
         "--output-format", "stream-json", "--verbose", "--model", model, "--effort", effort,
     ]

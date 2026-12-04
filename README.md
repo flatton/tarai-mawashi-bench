@@ -75,7 +75,7 @@ uv run tarai-mawashi-bench report --out results/pilot
 
 既定はモデル・effort ごとに4条件 × 5組 × 5サンプルの **100試行**。全5モデル・4 effort では **2,000試行**。明示的に `--design sweep --depth 32 --desk-limit 64` と指定すると1組だけ実行する。`--repeats` は各組のサンプル数、`--seconds` は時間上限を上書きする。
 
-旧予算の計画は `--design adaptive --repeats 1`（18・36・108回の予備評価）や `--repeats 3 --desk-limit 96`（固定予算の30試行）で再現できる。`--design` の省略時に `--depth` または `--desk-limit` を指定すると、従来どおりの任意設定で実行する。
+旧予算の試行計画は `--design adaptive --repeats 1`（18・36・108回の予備評価）や `--repeats 3 --desk-limit 96`（固定予算の30試行）で再現できる。新規の実行には共通 MCP を使い、過去の結果はそのまま集計できる。`--design` の省略時に `--depth` または `--desk-limit` を指定すると、従来どおりの任意設定で実行する。
 
 サブスクリプションの利用枠を使う。中断した場合は同じ引数で再開できる。認証・利用枠などを確認して失敗した試行をやり直す場合は `--retry-errors` を追加する。CLI バージョン、シード、反復数、予算などを変える場合は別の `--out` を使う。出力はリポジトリの `results/` 以下に置くと Git から除外される。
 
@@ -163,3 +163,7 @@ git diff --check
 ```
 
 模擬 CLI を使うテストに認証は不要。
+
+## ライセンス
+
+[Apache License 2.0](LICENSE)

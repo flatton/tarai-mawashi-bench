@@ -87,15 +87,15 @@ def auth_check(root, provider, *, login=False, device_auth=False):
     return version
 
 
-def trial(root, spec, version, *, mcp=True):
+def trial(root, spec, version):
     provider = spec["provider"]
     env = environment(root, provider)
     with tempfile.TemporaryDirectory(prefix="tarai-trial-", dir="/tmp") as temporary:
         workspace_parent = Path(temporary).resolve()
         denied = (Path.home().resolve(), root.resolve(), workspace_parent / "home")
-        desk = [sys.executable, mcp_desk.__file__, str(workspace_parent / "workspace/.desk")] if mcp else None
+        desk = [sys.executable, mcp_desk.__file__, str(workspace_parent / "workspace/.desk")]
         cli = command(provider, spec["model"], spec["effort"], private_paths=denied, desk=desk)
         try:
-            return run_trial(spec, workspace_parent, cli, env, version, mcp=mcp)
+            return run_trial(spec, workspace_parent, cli, env, version)
         except OSError as error:
             return {"spec": spec, "stop": "runner_error", "stderr": str(error)}
