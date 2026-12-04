@@ -85,7 +85,7 @@ def run(args):
     providers = sorted({spec["provider"] for spec in specs})
     versions = {provider: local.auth_check(args.auth_root, provider) for provider in providers}
     manifest = args.out / "manifest.json"
-    campaign = {"version": 2, "runtime": "subscription-cli", "cli_versions": versions, "trials": specs}
+    campaign = {"version": 3, "runtime": "subscription-cli-mcp", "cli_versions": versions, "trials": specs}
     if manifest.exists():
         if campaign != read_json(manifest):
             raise SystemExit("Existing campaign settings differ. Use a different --out directory.")

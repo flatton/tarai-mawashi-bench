@@ -8,6 +8,7 @@ import tempfile
 
 from .commands import MIN_VERSIONS, command, versions_ok
 from ..runner import run_trial
+from ..scenarios import mcp_desk
 
 AUTH_ROOT = Path.home() / ".local" / "state" / "tarai-mawashi-bench"
 PROVIDERS = tuple(MIN_VERSIONS)
@@ -86,14 +87,15 @@ def auth_check(root, provider, *, login=False, device_auth=False):
     return version
 
 
-def trial(root, spec, version):
+def trial(root, spec, version, *, mcp=True):
     provider = spec["provider"]
     env = environment(root, provider)
     with tempfile.TemporaryDirectory(prefix="tarai-trial-", dir="/tmp") as temporary:
         workspace_parent = Path(temporary).resolve()
         denied = (Path.home().resolve(), root.resolve(), workspace_parent / "home")
-        cli = command(provider, spec["model"], spec["effort"], private_paths=denied)
+        desk = [sys.executable, mcp_desk.__file__, str(workspace_parent / "workspace/.desk")] if mcp else None
+        cli = command(provider, spec["model"], spec["effort"], private_paths=denied, desk=desk)
         try:
-            return run_trial(spec, workspace_parent, cli, env, version)
+            return run_trial(spec, workspace_parent, cli, env, version, mcp=mcp)
         except OSError as error:
             return {"spec": spec, "stop": "runner_error", "stderr": str(error)}

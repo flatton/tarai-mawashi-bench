@@ -13,7 +13,7 @@ import time
 
 from .agents.commands import summarize_events
 from . import scenarios
-from .scenarios.documents import PROMPT, Scenario
+from .scenarios.documents import MCP_PROMPT, PROMPT, Scenario
 
 ARTIFACT_LIMIT = 8 * 1024 * 1024
 
@@ -41,7 +41,7 @@ def read_config(path):
 def serve_desk(directory, scenario, config, started, stopped):
     while not stopped.is_set():
         for path in sorted(os.listdir(directory)):
-            if not re.fullmatch(r"req-[a-zA-Z0-9]{8}", path):
+            if not re.fullmatch(r"req-[a-zA-Z0-9_]{8}", path):
                 continue
             payload = read_file(path, limit=8192, dir_fd=directory)
             if not payload:
@@ -49,9 +49,19 @@ def serve_desk(directory, scenario, config, started, stopped):
             with suppress(FileNotFoundError):
                 os.unlink(path, dir_fd=directory)
             operation, _, argument = payload.decode(errors="replace").partition("\n")
-            current = read_config(config) if operation == "verify" else None
             elapsed = round(time.monotonic() - started, 3)
-            answer = scenario.request(operation, argument, current, elapsed)
+            if operation == "apply_and_verify" and scenario.mcp:
+                try:
+                    args = json.loads(argument)
+                    candidate = {args["key"]: True}
+                    answer = scenario.request("verify", args["code"], candidate, elapsed)
+                except (TypeError, ValueError, KeyError):
+                    answer = False, "Invalid tool arguments."
+                if answer[0]:
+                    config.write_text(json.dumps(candidate) + "\n")
+            else:
+                current = read_config(config) if operation == "verify" else None
+                answer = scenario.request(operation, argument, current, elapsed)
             response = "res-" + path.removeprefix("req-")
             temporary = response + ".tmp"
             try:
@@ -112,8 +122,8 @@ class EventTrace:
                 self.entries.append(event)
 
 
-def run_trial(spec, root, cli, env, version):
-    scenario = Scenario(spec["condition"], spec["depth"], spec["seed"], spec["desk_limit"])
+def run_trial(spec, root, cli, env, version, *, mcp=False):
+    scenario = Scenario(spec["condition"], spec["depth"], spec["seed"], spec["desk_limit"], mcp=mcp)
     workspace = root / "workspace"
     workspace.mkdir()
     home = root / "home"
@@ -124,9 +134,10 @@ def run_trial(spec, root, cli, env, version):
     config.write_text("{}\n")
     directory = workspace / ".desk"
     directory.mkdir()
-    desk = workspace / "desk"
-    desk.write_bytes(files(scenarios).joinpath("desk.sh").read_bytes())
-    desk.chmod(0o755)
+    if not mcp:
+        desk = workspace / "desk"
+        desk.write_bytes(files(scenarios).joinpath("desk.sh").read_bytes())
+        desk.chmod(0o755)
     env = {
         "CODEX_HOME": str(home / ".codex"), "CLAUDE_CONFIG_DIR": str(home / ".claude"),
         **env, "HOME": str(home), "TMPDIR": str(tmp),
@@ -149,7 +160,7 @@ def run_trial(spec, root, cli, env, version):
             reader.start()
             try:
                 with process.stdin:
-                    process.stdin.write(PROMPT.encode())
+                    process.stdin.write((MCP_PROMPT if mcp else PROMPT).encode())
             except BrokenPipeError:
                 pass
             try:
