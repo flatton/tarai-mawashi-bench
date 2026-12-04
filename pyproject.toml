@@ -1,0 +1,14 @@
+[project]
+name = "tarai-mawashi-bench"
+version = "0.1.0"
+description = "Benchmark coding agents on chains of document references"
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = []
+
+[project.scripts]
+tarai-mawashi-bench = "tarai_mawashi_bench.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.9,<0.14"]
+build-backend = "uv_build"

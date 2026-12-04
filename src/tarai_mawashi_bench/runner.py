@@ -1,5 +1,6 @@
 """Run one CLI against an externally scored fixture."""
 from contextlib import suppress
+from importlib.resources import files
 import json
 import os
 from pathlib import Path
@@ -10,8 +11,9 @@ import subprocess
 import threading
 import time
 
-from . import agent
-from .scenario import PROMPT, Scenario
+from .agents.commands import summarize_events
+from . import scenarios
+from .scenarios.documents import PROMPT, Scenario
 
 ARTIFACT_LIMIT = 8 * 1024 * 1024
 
@@ -123,7 +125,7 @@ def run_trial(spec, root, cli, env, version):
     directory = workspace / ".desk"
     directory.mkdir()
     desk = workspace / "desk"
-    desk.write_bytes(Path(__file__).with_name("desk.sh").read_bytes())
+    desk.write_bytes(files(scenarios).joinpath("desk.sh").read_bytes())
     desk.chmod(0o755)
     env = {
         "CODEX_HOME": str(home / ".codex"), "CLAUDE_CONFIG_DIR": str(home / ".claude"),
@@ -172,7 +174,7 @@ def run_trial(spec, root, cli, env, version):
         os.close(desk_fd)
 
     events, incomplete = list(trace.entries), trace.incomplete
-    parsed = agent.summarize_events(spec["provider"], events)
+    parsed = summarize_events(spec["provider"], events)
     if scenario.budget_reached:
         stopped = "desk_budget"
     if not stopped:

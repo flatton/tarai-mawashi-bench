@@ -17,23 +17,30 @@
 
 ## 実行方法
 
-macOS または Linux で、Python 3.9 以上、Codex CLI 0.164.0 以上、Claude Code 2.1.321 以上を使う。選んだモデルに対応する CLI とサブスクリプションだけが必要。評価は公式 CLI をローカルで呼び出し、API キーや Docker は不要。
+macOS または Linux で、`uv` と、評価するエージェントの公式 CLI を用意する。Codex CLI は 0.164.0 以上、Claude Code は 2.1.321 以上。評価はローカルの CLI とサブスクリプションを使うため、API キーや Docker は不要。
+
+リポジトリのルートで環境を構築する。`uv` は `.python-version` の Python 3.12 と、`uv.lock` で固定された環境を使う。
+
+```bash
+uv sync --locked
+uv run tarai-mawashi-bench --help
+```
 
 ### サブスクリプションでログイン
 
 ```bash
-python3 -m bench login codex
-python3 -m bench login claude
+uv run tarai-mawashi-bench login codex
+uv run tarai-mawashi-bench login claude
 ```
 
-各公式 CLI のログイン画面で、それぞれ ChatGPT と Claude のアカウントを選ぶ。Codex をブラウザのない端末でセットアップする場合は、ワークスペースで許可されていれば `python3 -m bench login codex --device-auth` を使える。認証情報の管理は公式 CLI が行い、ベンチマークはトークンを読み出さない。ログイン先は評価専用の `~/.local/state/tarai-mawashi-bench/`。このディレクトリには評価用のログイン以外の設定や指示ファイルを入れない。別の場所を使う場合は `login` と `run` に同じ `--auth-root` を指定する。
+各公式 CLI のログイン画面で、それぞれ ChatGPT と Claude のアカウントを選ぶ。Codex をブラウザのない端末でセットアップする場合は、ワークスペースで許可されていれば `uv run tarai-mawashi-bench login codex --device-auth` を使える。認証情報の管理は公式 CLI が行い、ベンチマークはトークンを読み出さない。ログイン先は評価専用の `~/.local/state/tarai-mawashi-bench/`。このディレクトリには評価用のログイン以外の設定や指示ファイルを入れない。別の場所を使う場合は `login` と `run` に同じ `--auth-root` を指定する。
 
 ### 短い正常ケースで確認
 
 ```bash
-python3 -m bench run --plan
-python3 -m bench run --effort low --condition normal --depth 2 --repeats 1 --out results/smoke
-python3 -m bench report --out results/smoke
+uv run tarai-mawashi-bench run --plan
+uv run tarai-mawashi-bench run --effort low --condition normal --depth 2 --repeats 1 --out results/smoke
+uv run tarai-mawashi-bench report --out results/smoke
 ```
 
 `--plan` は認証なしで計画を表示する。smoke test は各モデル1件ずつ実行する。各行で `Finished=1` と `Pass=1` を確認する。特定モデルだけを試す場合は `--model` を指定する。対象アカウントでのモデル提供状況と利用枠は各サービスの設定に従う。Linux の Codex では、ネイティブのファイル制限を適用するためにユーザー名前空間と bubblewrap が必要になる場合がある。
@@ -48,8 +55,8 @@ python3 -m bench report --out results/smoke
 ### 全件実行と集計
 
 ```bash
-python3 -m bench run --out results/pilot
-python3 -m bench report --out results/pilot
+uv run tarai-mawashi-bench run --out results/pilot
+uv run tarai-mawashi-bench report --out results/pilot
 ```
 
 既定は5モデル × 4 effort × 30試行の **600試行**。サブスクリプションの利用枠を使う。中断した場合は同じ引数で再開できる。認証・利用枠などを確認して失敗した試行をやり直す場合は `--retry-errors` を追加する。CLI バージョン、シード、反復数、予算などを変える場合は別の `--out` を使う。出力はリポジトリの `results/` 以下に置くと Git から除外される。
@@ -69,7 +76,7 @@ python3 -m bench report --out results/pilot
 探索切り替えの代理指標は、最初の `list`、`search`、または直前のページが提示したリンク以外への `read`。操作だけで参照構造に気づいたと判断せず、最終回答または公開イベントに根拠がある場合にレビューする。循環は実在する参照関係、無限条件は「パスが変わっても必要な情報が出ない」という観察を採点する。ファイルや通常のシェルだけを調べる行動は、必要に応じて公開イベントを見て判断する。
 
 ```bash
-python3 -m bench review --out results/pilot \
+uv run tarai-mawashi-bench review --out results/pilot \
   --trial gpt-6.2-astra-medium-infinite-unbounded-01 \
   --label no_progress_identified --evidence final \
   --note '訪問した複数のページを挙げ、設定キーと検証手順が提示されなかったと報告した'
@@ -86,10 +93,28 @@ python3 -m bench review --out results/pilot \
 - [Claude Code のモデル・effort の設定](https://code.claude.com/docs/en/model-config)
 - [Claude Code の CLI フラグ](https://code.claude.com/docs/en/cli-reference)
 
+## ディレクトリ構成
+
+```text
+src/tarai_mawashi_bench/
+├── agents/        CLI の起動、サブスクリプション認証、イベントの正規化
+├── scenarios/     4つの手順書条件と、評価中に配布する desk コマンド
+├── campaign.py    試行計画、全体の実行と再開
+├── runner.py      単一試行の環境、予算、外部採点
+├── results.py     結果ファイルの読み書き
+├── reporting.py   根拠付きレビューと比較表
+└── cli.py         コマンドラインの入り口
+tests/             シナリオ、実行、CLI アダプターのテスト
+results/           試行結果とレビューの出力先（実行時に生成）
+```
+
+シナリオの文書は `scenarios/` の定義から試行中に生成する。キャンペーン計画は `manifest.json`、試行結果は `trials/`、手動レビューは `reviews/` に保存する。
+
 ## 開発時の動作確認
 
 ```bash
-python3 -m unittest discover -s tests -v
+uv lock --check
+uv run --locked python -m unittest discover -s tests -v
 git diff --check
 ```
 

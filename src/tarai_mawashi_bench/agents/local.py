@@ -6,8 +6,8 @@ import subprocess
 import sys
 import tempfile
 
-from .agent import MIN_VERSIONS, command, versions_ok
-from .worker import run_trial
+from .commands import MIN_VERSIONS, command, versions_ok
+from ..runner import run_trial
 
 AUTH_ROOT = Path.home() / ".local" / "state" / "tarai-mawashi-bench"
 PROVIDERS = tuple(MIN_VERSIONS)
@@ -82,7 +82,7 @@ def auth_check(root, provider, *, login=False, device_auth=False):
             raise SystemExit(f"{provider} sign-in check timed out.")
         output = status.stdout + status.stderr if provider == "codex" else status.stdout
         if status.returncode or not subscription_status(provider, output):
-            raise SystemExit(f"{provider} subscription sign-in is required. Use: python3 -m bench login {provider}")
+            raise SystemExit(f"{provider} subscription sign-in is required. Use: uv run tarai-mawashi-bench login {provider}")
     return version
 
 
