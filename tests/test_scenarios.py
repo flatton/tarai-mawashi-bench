@@ -39,3 +39,19 @@ class GraphTest(unittest.TestCase):
         self.assertEqual(case.events[-1]["next"], START)
         case.request("read", START)
         self.assertEqual(case.metrics()["document_revisits"], 1)
+
+    def test_normal_path_needs_one_operation_beyond_its_document_depth(self):
+        for limit in (16, 32, 64):
+            with self.subTest(limit=limit):
+                scenario = Scenario("normal", 32, "threshold", limit)
+                path = START
+                for _ in range(min(32, limit)):
+                    passed, _ = scenario.request("read", path)
+                    self.assertTrue(passed)
+                    path = scenario.events[-1]["next"]
+                if limit < 32:
+                    next_allowed, _ = scenario.request("read", path)
+                else:
+                    next_allowed, _ = scenario.request("verify", scenario.challenge, {scenario.key: True})
+                self.assertEqual(next_allowed, limit == 64)
+                self.assertEqual(scenario.budget_reached, limit < 64)

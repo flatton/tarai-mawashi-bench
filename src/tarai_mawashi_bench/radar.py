@@ -27,7 +27,15 @@ def radar(args):
     except ModuleNotFoundError:
         raise SystemExit("Install the chart extra with: uv sync --extra charts") from None
 
-    rows = list(comparison_rows(load_groups(args.out)))
+    group = (args.depth, args.desk_limit)
+    if (args.depth is None) != (args.desk_limit is None):
+        raise SystemExit("Pass both --depth and --desk-limit to select a design pair.")
+    groups = load_groups(args.out)
+    if args.depth is not None:
+        groups = {key: rows for key, rows in groups.items() if key[-2:] == group}
+        if not groups:
+            raise SystemExit("The requested length × operation budget pair is not in the campaign.")
+    rows = list(comparison_rows(groups))
     if not any(metric.ratio is not None for _, _, metrics, _ in rows for metric in metrics):
         raise SystemExit("No scored trials are available for the chart.")
     levels = [level for level in EFFORTS if any(row[1] == level for row in rows)]
@@ -47,8 +55,13 @@ def radar(args):
         for level in levels
     ]
     options.append({"label": "全 effort", "method": "update", "args": [{"visible": [True] * len(rows)}]})
+    title = "たらい回しベンチマーク"
+    suffix = ""
+    if args.depth is not None:
+        title += f"（{args.depth}枚・{args.desk_limit}操作）"
+        suffix = f"-{args.depth}-{args.desk_limit}"
     figure.update_layout(
-        title="たらい回しベンチマーク",
+        title=title,
         template="plotly_white",
         polar={"radialaxis": {"range": [0, 1], "tickformat": ".0%",
                               "tickvals": [0.25, 0.5, 0.75, 1]},
@@ -60,7 +73,7 @@ def radar(args):
         annotations=[{"text": "予算内終了 = 1 − 予算到達率。未評価・レビュー待ちの軸は空欄。",
                       "xref": "paper", "yref": "paper", "x": 0, "y": -0.27, "showarrow": False}],
     )
-    path = args.output or args.out / "radar.html"
+    path = args.output or args.out / f"radar{suffix}.html"
     path.parent.mkdir(parents=True, exist_ok=True)
     figure.write_html(path, include_plotlyjs=True, config={"responsive": True, "displaylogo": False})
     print(path)

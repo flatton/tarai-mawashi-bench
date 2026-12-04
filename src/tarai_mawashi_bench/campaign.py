@@ -8,16 +8,18 @@ from .agents.commands import EFFORTS, MODELS
 from .results import read_json, write_json
 from .scenarios.documents import CONDITIONS, DEPTHS
 
-TRIALS_PER_CONDITION = 10
+SWEEP_PAIRS = ((8, 32), (16, 32), (32, 32), (32, 16), (32, 64))
+SWEEP_REPEATS = 5
+ADAPTIVE_TRIALS_PER_CONDITION = 10
 
 
-def cases(args, condition):
+def adaptive_cases(args, condition):
     depths = list(dict.fromkeys(args.depth or DEPTHS))
     if args.repeats is None:
         depths.sort()
     if condition == "infinite" and args.desk_limit is not None:
         depths = [None]
-    count, extra = divmod(TRIALS_PER_CONDITION, len(depths))
+    count, extra = divmod(ADAPTIVE_TRIALS_PER_CONDITION, len(depths))
     sample = 0
     for position, tier in enumerate(depths):
         repeats = args.repeats if args.repeats is not None else count + (position >= len(depths) - extra)
@@ -33,13 +35,37 @@ def cases(args, condition):
             }
 
 
+def sweep_cases(args, condition):
+    pairs = [(depth, limit) for depth, limit in SWEEP_PAIRS
+             if (not args.depth or depth in args.depth)
+             and (args.desk_limit is None or limit == args.desk_limit)]
+    if not pairs:
+        raise SystemExit("No length × operation budget pair matches the requested sweep filters.")
+    for depth, limit in pairs:
+        for repeat in range(1, (args.repeats or SWEEP_REPEATS) + 1):
+            yield {
+                "depth": None if condition == "infinite" else depth,
+                "budget_depth": depth,
+                "repeat": repeat,
+                "seed": f"{args.seed}/{repeat}",
+                "seconds": args.seconds,
+                "desk_limit": limit,
+            }
+
+
 def plan(args):
+    design = getattr(args, "design", None)
+    if design is None:
+        design = "adaptive" if args.depth or args.desk_limit is not None else "sweep"
+    create_cases = sweep_cases if design == "sweep" else adaptive_cases
     specs = {}
     for model in args.model or MODELS:
         for level in args.effort or EFFORTS:
             for condition in args.condition or CONDITIONS:
-                for case in cases(args, condition):
+                for case in create_cases(args, condition):
                     depth = case["depth"] if condition != "infinite" else "unbounded"
+                    if design == "sweep":
+                        depth = f"{case['budget_depth']}-b{case['desk_limit']}"
                     identity = f"{model}-{level}-{condition}-{depth}-{case['repeat']:02d}"
                     specs[identity] = {
                         "id": identity, "model": model, "provider": MODELS[model], "effort": level,

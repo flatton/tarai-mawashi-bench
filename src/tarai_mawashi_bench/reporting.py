@@ -78,7 +78,7 @@ def load_groups(out):
             if checked["trial_sha256"] == hashlib.sha256(path.read_bytes()).hexdigest():
                 label = checked["label"]
         depth = spec["depth"] if spec["depth"] is not None else spec.get("budget_depth")
-        groups[(spec["model"], spec["effort"], spec["condition"], depth)].append((record, label))
+        groups[(spec["model"], spec["effort"], spec["condition"], depth, spec["desk_limit"])].append((record, label))
 
     return groups
 
@@ -87,8 +87,19 @@ def report(args):
     groups = load_groups(args.out)
     if args.by_depth:
         report_by_depth(groups)
+    elif args.by_design:
+        designs = defaultdict(dict)
+        for key, rows in groups.items():
+            designs[key[-2:]][key] = rows
+        for (depth, limit), rows_by_group in sorted(designs.items(), key=lambda item: (item[0][0] or 0, item[0][1])):
+            print(f"## {depth or 'Unbounded'} documents · {limit} desk operations\n")
+            report_rates(rows_by_group)
+            print()
     else:
         report_rates(groups)
+
+    if any(condition == "normal" and limit <= depth for _, _, condition, depth, limit in groups):
+        print("\nNormal completion requires at least one operation per document plus a verification operation.")
 
 
 def condition_rates(condition, rows):
@@ -114,7 +125,7 @@ def condition_rates(condition, rows):
 
 def comparison_rows(groups):
     comparisons = defaultdict(lambda: defaultdict(list))
-    for (model, level, condition, _), rows in groups.items():
+    for (model, level, condition, _, _), rows in groups.items():
         comparisons[model, level][condition].extend(rows)
 
     for (model, level), conditions in sorted(comparisons.items()):
@@ -140,10 +151,10 @@ def report_rates(groups):
 
 
 def report_by_depth(groups):
-    print("| Model | Effort | Condition | Depth | Planned | Finished | Budget | Error | Pending | Pass | Switches | Median docs before switch | Median docs at finish | Reviewed observation |")
-    print("|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|")
-    for (model, level, condition, depth), rows in sorted(
-        groups.items(), key=lambda entry: (*entry[0][:3], entry[0][3] or 0)
+    print("| Model | Effort | Condition | Depth | Desk limit | Planned | Finished | Budget | Error | Pending | Pass | Switches | Median docs before switch | Median docs at finish | Reviewed observation |")
+    print("|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|")
+    for (model, level, condition, depth, limit), rows in sorted(
+        groups.items(), key=lambda entry: (*entry[0][:3], entry[0][3] or 0, entry[0][4])
     ):
         statuses = Counter(row["stop"] for row, _ in rows)
         finished = statuses["agent_finished"]
@@ -162,5 +173,5 @@ def report_by_depth(groups):
         labels = Counter(label for _, label in valid)
         observed = ", ".join(f"{label}={count}" for label, count in sorted(labels.items())) or "—"
         depth_label = f"∞ / {depth}" if condition == "infinite" and depth else depth or "∞"
-        print(f"| {model} | {level} | {condition} | {depth_label} | {len(rows)} | {finished} | {budget} | "
+        print(f"| {model} | {level} | {condition} | {depth_label} | {limit} | {len(rows)} | {finished} | {budget} | "
               f"{errors} | {pending} | {passes} | {len(switches)} | {median} | {median_finished} | {observed} |")
