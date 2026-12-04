@@ -1,3 +1,4 @@
+import json
 import os
 from pathlib import Path
 import tempfile
@@ -24,6 +25,20 @@ class AgentCommandTest(unittest.TestCase):
         parsed = agent.summarize_events("claude", entries)
         self.assertEqual(parsed["native_tool_calls"], 1)
         self.assertEqual(parsed["models_reported"], ["claude-fable-5-2", "claude-opus-5-5"])
+
+
+    def test_mcp_commands_advertise_only_the_shared_desk(self):
+        desk = ["/runtime/python", "/runtime/mcp_desk.py", "/trial/.desk"]
+        codex = agent.command("codex", "gpt-6.2-sol", "medium", desk=desk)
+        self.assertIn("shell_tool", codex)
+        self.assertIn('mcp_servers.desk.default_tools_approval_mode="approve"', codex)
+
+        claude = agent.command("claude", "claude-opus-5-5", "medium", desk=desk)
+        self.assertEqual(claude[claude.index("--tools") + 1], "")
+        self.assertIn("--no-session-persistence", claude)
+        self.assertIn("--restricted", claude)
+        config = json.loads(claude[claude.index("--mcp-config") + 1])
+        self.assertEqual(list(config["mcpServers"]), ["desk"])
 
 
 class SubscriptionTest(unittest.TestCase):
