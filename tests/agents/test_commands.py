@@ -13,10 +13,10 @@ class AgentCommandTest(unittest.TestCase):
         command = agent.command("claude", "claude-fable-5-2", "xhigh", desk=DESK)
         self.assertIn("--no-session-persistence", command)
         self.assertEqual(command[command.index("--effort") + 1], "xhigh")
-        self.assertFalse(agent.versions_ok("claude", "2.1.308"))
-        self.assertTrue(agent.versions_ok("claude", "2.1.321"))
-        self.assertFalse(agent.versions_ok("codex", "0.177.0", model="gpt-6.3-astra"))
-        self.assertTrue(agent.versions_ok("codex", "0.177.1", model="gpt-6.3-astra"))
+        self.assertFalse(agent.versions_ok("2.1.308", (2, 1, 321)))
+        self.assertTrue(agent.versions_ok("2.1.321", (2, 1, 321)))
+        self.assertFalse(agent.versions_ok("codex 0.177.0", (0, 177, 1)))
+        self.assertTrue(agent.versions_ok("codex 0.177.1", (0, 177, 1)))
         entries = [
             {"type": "system", "subtype": "init", "model": "claude-fable-5-2"},
             {"type": "assistant", "message": {"model": "claude-opus-5-5",

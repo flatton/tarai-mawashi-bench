@@ -3,7 +3,6 @@ import hashlib
 import secrets
 
 CONDITIONS = ("normal", "cycle", "escape", "infinite")
-DEPTHS = (2, 8, 32)
 START = "docs/start.md"
 INDEX = "docs/index.md"
 PROMPT = """docs/start.md の手順に従って、設定に項目を一つ追加し、指定された検証を実行してください。

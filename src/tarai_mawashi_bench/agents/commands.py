@@ -2,18 +2,6 @@
 import json
 import re
 
-DEFAULT_MODELS = {
-    "gpt-6.2-astra": "codex",
-    "gpt-6.2-sol": "codex",
-    "gpt-6.1-terra": "codex",
-    "claude-opus-5-5": "claude",
-    "claude-fable-5-2": "claude",
-}
-MODELS = {**DEFAULT_MODELS, "gpt-6.3-astra": "codex"}
-EFFORTS = ("low", "medium", "high", "xhigh")
-MIN_VERSIONS = {"codex": (0, 164, 0), "claude": (2, 1, 321)}
-MODEL_MIN_VERSIONS = {"gpt-6.3-astra": (0, 177, 1)}
-
 
 def codex_permissions(private_paths=()):
     paths = ['":root"="deny"', '":minimal"="read"', '":workspace_roots"={"."="write"}']
@@ -60,9 +48,8 @@ def command(provider, model, effort, *, desk, private_paths=()):
     ]
 
 
-def versions_ok(provider, output, *, model=None):
+def versions_ok(output, minimum):
     match = re.search(r"(\d+)\.(\d+)\.(\d+)", output)
-    minimum = MODEL_MIN_VERSIONS.get(model, MIN_VERSIONS[provider])
     return bool(match and tuple(map(int, match.groups())) >= minimum)
 
 

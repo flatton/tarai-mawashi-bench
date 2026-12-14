@@ -1,5 +1,6 @@
 """Offline radar chart for the same rates as the text report."""
-from ..agents.commands import EFFORTS
+from itertools import cycle
+
 from .metrics import METRIC_NAMES, comparison_rows, load_groups
 
 AXES = (
@@ -7,15 +8,8 @@ AXES = (
     "別経路<br>予算内終了", "無限参照<br>予算内終了", "無限参照<br>正解",
 )
 BUDGET_AXES = {1, 4, 5}
-COLORS = {
-    "gpt-6.2-astra": "#007a70",
-    "gpt-6.2-sol": "#2758a5",
-    "gpt-6.1-terra": "#6f4a9a",
-    "claude-opus-5-5": "#a74b21",
-    "claude-fable-5-2": "#a43067",
-    "gpt-6.3-astra": "#4e6400",
-}
-LINE_STYLES = dict(zip(EFFORTS, ("dot", "solid", "dash", "dashdot")))
+COLORS = ("#007a70", "#2758a5", "#6f4a9a", "#a74b21", "#a43067", "#4e6400")
+LINE_STYLES = ("dot", "solid", "dash", "dashdot")
 
 
 def plot_values(metrics):
@@ -45,7 +39,9 @@ def radar(args):
     rows = list(comparison_rows(groups))
     if not any(metric.ratio is not None for _, _, metrics, _ in rows for metric in metrics):
         raise SystemExit("No scored trials are available for the chart.")
-    levels = [level for level in EFFORTS if any(row[1] == level for row in rows)]
+    levels = sorted({row[1] for row in rows})
+    styles = dict(zip(levels, cycle(LINE_STYLES)))
+    colors = dict(zip(sorted({row[0] for row in rows}), cycle(COLORS)))
     initial = "medium" if "medium" in levels else levels[0]
     figure = go.Figure()
     for model, level, metrics, _ in rows:
@@ -54,7 +50,7 @@ def radar(args):
         figure.add_trace(go.Scatterpolar(
             name=f"{model} · {level}", theta=(*AXES, AXES[0]),
             r=(*values, values[0]), text=(*hover, hover[0]), connectgaps=False,
-            mode="lines+markers", line={"color": COLORS.get(model), "dash": LINE_STYLES[level]},
+            mode="lines+markers", line={"color": colors[model], "dash": styles[level]},
             visible=level == initial, hovertemplate="%{text}<extra>%{fullData.name}</extra>",
         ))
     options = [

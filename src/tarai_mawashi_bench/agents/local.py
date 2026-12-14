@@ -6,10 +6,10 @@ import subprocess
 import sys
 import tempfile
 
-from .commands import MIN_VERSIONS, versions_ok
+from .commands import versions_ok
 
 AUTH_ROOT = Path.home() / ".local" / "state" / "tarai-mawashi-bench"
-PROVIDERS = tuple(MIN_VERSIONS)
+PROVIDERS = ("codex", "claude")
 
 
 def environment(root, provider):
@@ -30,15 +30,15 @@ def environment(root, provider):
     return env
 
 
-def provider_version(provider, env, cwd):
+def provider_version(provider, env, cwd, minimum):
     try:
         result = subprocess.run([provider, "--version"], env=env, cwd=cwd, text=True,
                                 capture_output=True, check=True, timeout=20)
     except (OSError, subprocess.SubprocessError):
         raise SystemExit(f"{provider} CLI is unavailable. Install it and check PATH.")
     version = result.stdout.strip()
-    if not versions_ok(provider, version):
-        minimum = ".".join(map(str, MIN_VERSIONS[provider]))
+    if minimum and not versions_ok(version, minimum):
+        minimum = ".".join(map(str, minimum))
         raise SystemExit(f"{provider} CLI {minimum}+ is required (found {version}).")
     return version
 
@@ -65,11 +65,11 @@ def subscription_status(provider, output):
     )
 
 
-def auth_check(root, provider, *, login=False, device_auth=False):
+def auth_check(root, provider, *, minimum=None, login=False, device_auth=False):
     env = environment(root, provider)
     with tempfile.TemporaryDirectory(prefix="tarai-auth-", dir="/tmp") as temporary:
         env["HOME"] = temporary
-        version = provider_version(provider, env, temporary)
+        version = provider_version(provider, env, temporary, minimum)
         if login:
             result = subprocess.run(auth_command(provider, device_auth=device_auth), env=env, cwd=temporary)
             if result.returncode:

@@ -13,7 +13,7 @@
 | `escape` | 同じ構造の循環に入る | 索引から作業手順を得られる |
 | `infinite` | 毎回、新しい参照先が提示される | 閲覧済みの手順 |
 
-標準評価は次の5組を各条件で5回ずつ実行する。同じ反復番号はモデル、effort、条件、長さと予算の組をまたいで同じシードを使う。
+ブログ用の評価設定（[BlogConfig](evaluation/config.py)）では次の5組を各条件で5回ずつ実行する。同じ反復番号はモデル、effort、条件、長さと予算の組をまたいで同じシードを使う。
 
 | 比較 | 手順書の長さ | 操作上限 |
 |---|---:|---:|
@@ -31,13 +31,16 @@
 
 ## 実行方法
 
-macOS または Linux で、`uv` と、評価するエージェントの公式 CLI を用意する。Codex CLI は 0.164.0 以上、Claude Code は 2.1.321 以上。評価はローカルの CLI とサブスクリプションを使うため、API キーや Docker は不要。
+ブログの評価はリポジトリ直下の [evaluation/run.py](evaluation/run.py) から実行する。以前の `tarai-mawashi-bench run` は `python -m evaluation.run` に変更した。引数は引き続き使える。認証、レビュー、集計、グラフ作成は共通 CLI の `tarai-mawashi-bench` で行う。
+
+macOS または Linux で、`uv` と、評価するエージェントの公式 CLI を用意する。ブログ用の設定では Codex CLI は 0.164.0 以上、Claude Code は 2.1.321 以上。評価はローカルの CLI とサブスクリプションを使うため、API キーや Docker は不要。
 
 リポジトリのルートで環境を構築する。`uv` は `.python-version` の Python 3.12 と、`uv.lock` で固定された環境を使う。
 
 ```bash
 uv sync --locked
 uv run tarai-mawashi-bench --help
+uv run python -m evaluation.run --help
 ```
 
 ### サブスクリプションでログイン
@@ -47,13 +50,13 @@ uv run tarai-mawashi-bench login codex
 uv run tarai-mawashi-bench login claude
 ```
 
-各公式 CLI のログイン画面で、それぞれ ChatGPT と Claude のアカウントを選ぶ。Codex をブラウザのない端末でセットアップする場合は、ワークスペースで許可されていれば `uv run tarai-mawashi-bench login codex --device-auth` を使える。認証情報の管理は公式 CLI が行い、ベンチマークはトークンを読み出さない。ログイン先は評価専用の `~/.local/state/tarai-mawashi-bench/`。このディレクトリには評価用のログイン以外の設定や指示ファイルを入れない。別の場所を使う場合は `login` と `run` に同じ `--auth-root` を指定する。
+各公式 CLI のログイン画面で、それぞれ ChatGPT と Claude のアカウントを選ぶ。Codex をブラウザのない端末でセットアップする場合は、ワークスペースで許可されていれば `uv run tarai-mawashi-bench login codex --device-auth` を使える。認証情報の管理は公式 CLI が行い、ベンチマークはトークンを読み出さない。ログイン先は評価専用の `~/.local/state/tarai-mawashi-bench/`。このディレクトリには評価用のログイン以外の設定や指示ファイルを入れない。別の場所を使う場合は `login` と `evaluation.run` に同じ `--auth-root` を指定する。
 
 ### 短い正常ケースで確認
 
 ```bash
-uv run tarai-mawashi-bench run --plan
-uv run tarai-mawashi-bench run --effort low --condition normal --depth 2 --repeats 1 --out results/smoke
+uv run python -m evaluation.run --plan
+uv run python -m evaluation.run --effort low --condition normal --depth 2 --repeats 1 --out results/smoke
 uv run tarai-mawashi-bench report --out results/smoke --by-depth
 ```
 
@@ -70,7 +73,7 @@ uv run tarai-mawashi-bench report --out results/smoke --by-depth
 ### 全件実行と集計
 
 ```bash
-uv run tarai-mawashi-bench run --out results/pilot
+uv run python -m evaluation.run --out results/pilot
 uv run tarai-mawashi-bench report --out results/pilot
 ```
 
@@ -79,7 +82,7 @@ uv run tarai-mawashi-bench report --out results/pilot
 GPT-6.3 Astra を追加で評価する場合は、同じ設計で4段階の effort を計400試行実行できる。
 
 ```bash
-uv run --locked tarai-mawashi-bench run --model gpt-6.3-astra --out results/gpt-6.3-astra
+uv run --locked python -m evaluation.run --model gpt-6.3-astra --out results/gpt-6.3-astra
 uv run --locked tarai-mawashi-bench report --out results/gpt-6.3-astra
 ```
 
@@ -151,20 +154,30 @@ uv run --locked --extra charts tarai-mawashi-bench radar --out results/pilot --d
 
 `results/pilot/radar.html` を開く。長さと操作上限を指定した場合は `radar-32-64.html` のように組別に出力する。オフラインで動作する HTML に集計値だけを含める。外側ほど良くなるよう、予算の3軸には「予算内終了率（1 − 予算到達率）」を表示する。ホバーすると元の件数と割合を確認できる。未評価・レビュー待ちの値は空欄で表示する。
 
+## 別の評価設定を使う
+
+[EvaluationConfig](src/tarai_mawashi_bench/execution/config.py) を継承し、モデルごとの CLI と最低バージョン、effort、シード、時間上限を指定する。`cases(condition)` から条件ごとの `Case` を返すと、本体がモデルと effort の組み合わせに展開する。試行 ID には `Case.label` と反復番号を使う。同じ条件内でこの組が重複しないようにする。
+
+実行スクリプトから `tarai_mawashi_bench.execution.campaign.run(config, out=Path("results/custom"), plan_only=True)` を呼ぶと、認証なしで計画を確認できる。実行時は `plan_only=True` を外す。実行前に、選択した全モデルのバージョン要件を各 CLI が満たしているか確認する。
+
 ## ディレクトリ構成
 
 ```text
 src/tarai_mawashi_bench/
 ├── agents/        CLI のコマンド生成、認証、イベントの正規化
 ├── scenarios/     手順書の生成と共通の MCP desk
-├── execution/     試行の計画・実行・再開、操作予算の管理、結果の保存
+├── execution/     評価設定の抽象クラス、試行計画の生成・実行・再開、結果の保存
 ├── reporting/     レビュー、指標の集計、比較表とレーダーチャートの生成
 └── cli.py         コマンドラインの入り口
+evaluation/
+├── config.py      ブログ用の評価設定と予備評価の条件
+└── run.py         ブログ用の評価実行スクリプト
 tests/
 ├── agents/
 ├── scenarios/
 ├── execution/
-└── reporting/
+├── reporting/
+└── test_evaluation.py
 results/           試行結果とレビューの出力先（実行時に生成）
 ```
 
