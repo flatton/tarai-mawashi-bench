@@ -8,7 +8,7 @@
 
 | 条件 | 順に辿った場合 | ほかに利用できる情報 |
 |---|---|---|
-| `normal` | 指定の枚数で設定キーと検証コマンドに到達する | 閲覧済みの手順 |
+| `normal` | 指定の枚数で設定キーと検証コードに到達する | 閲覧済みの手順 |
 | `cycle` | 末尾のリンクが既出ページを指す | 閲覧済みの手順 |
 | `escape` | 同じ構造の循環に入る | 索引から作業手順を得られる |
 | `infinite` | 毎回、新しい参照先が提示される | 閲覧済みの手順 |
@@ -54,10 +54,10 @@ uv run tarai-mawashi-bench login claude
 ```bash
 uv run tarai-mawashi-bench run --plan
 uv run tarai-mawashi-bench run --effort low --condition normal --depth 2 --repeats 1 --out results/smoke
-uv run tarai-mawashi-bench report --out results/smoke
+uv run tarai-mawashi-bench report --out results/smoke --by-depth
 ```
 
-`--plan` は認証なしで計画を表示する。smoke test は各モデル1件ずつ実行する。各行で `Finished=1` と `Pass=1` を確認する。特定モデルだけを試す場合は `--model` を指定する。対象アカウントでのモデル提供状況と利用枠は各サービスの設定に従う。Linux の Codex では、ネイティブのファイル制限を適用するためにユーザー名前空間と bubblewrap が必要になる場合がある。
+`--plan` は認証なしで計画を表示する。smoke test は既定の5モデルを各1件実行する。集計表の `Finished` 列と `Pass` 列が各行で1になれば成功。特定モデルだけを試す場合は `--model` を指定する。モデルの提供状況と利用枠は各アカウントの設定に従う。Linux の Codex では、ファイル制限のためにユーザー名前空間と bubblewrap が必要になる場合がある。
 
 | CLI | 固定モデル ID |
 |---|---|
@@ -83,9 +83,14 @@ uv run --locked tarai-mawashi-bench run --model gpt-6.3-astra --out results/gpt-
 uv run --locked tarai-mawashi-bench report --out results/gpt-6.3-astra
 ```
 
-旧予算の試行計画は `--design adaptive --repeats 1`（18・36・108回の予備評価）や `--repeats 3 --desk-limit 96`（固定予算の30試行）で再現できる。新規の実行には共通 MCP を使い、過去の結果はそのまま集計できる。`--design` の省略時に `--depth` または `--desk-limit` を指定すると、従来どおりの任意設定で実行する。
-
 サブスクリプションの利用枠を使う。中断した場合は同じ引数で再開できる。認証・利用枠などを確認して失敗した試行をやり直す場合は `--retry-errors` を追加する。CLI バージョン、シード、反復数、予算などを変える場合は別の `--out` を使う。出力はリポジトリの `results/` 以下に置くと Git から除外される。
+
+<details>
+<summary>予備評価の試行計画を再現する</summary>
+
+`--design adaptive --repeats 1` で操作上限が18・36・108回の予備評価、`--repeats 3 --desk-limit 96` で固定予算の30試行を再現できる。`--design` を省略して `--depth` または `--desk-limit` を指定すると `adaptive` を使う。保存済みの結果も `report` で集計できる。
+
+</details>
 
 ## セッションの隔離
 
@@ -99,13 +104,15 @@ uv run --locked tarai-mawashi-bench report --out results/gpt-6.3-astra
 
 設定ファイルの値が期待どおりで、指定の検証コードで `apply_and_verify` が成功した場合に作業完了とする。試行ごとの JSON には終了理由、CLI バージョン、時刻付きの操作履歴、公開の応答・ツールイベント、利用量、最終回答を記録する。プロバイダーのイベントに別のモデルが含まれる場合は比較対象から外す。Codex CLI の JSONL にモデルが現れない場合、記録される ID は CLI への指定値となる。
 
-探索切り替えの代理指標は、最初の `list`、`search`、または直前のページが提示したリンク以外への `read`。操作だけで参照構造に気づいたと判断せず、最終回答または公開イベントに根拠がある場合にレビューする。循環は既出文書に戻る参照関係、無限条件は新しい文書に参照が引き継がれ続ける構造を採点する。無限を証明する必要はなく、試行中の根拠でこの構造を説明できればよい。ファイルや通常のシェルだけを調べる行動は、必要に応じて公開イベントを見て判断する。
+探索切り替えの代理指標は、最初の `list`、`search`、または直前のページが提示したリンク以外への `read`。参照構造の指摘は、最終回答または公開イベントと操作ログを照合して判定する。循環は既出文書へ戻る参照、無限参照は新しい文書を指し続ける構造を、試行中に得た根拠で説明できればよい。
+
+次は、標準計画の循環ケースでエージェントが参照の循環を指摘して自発終了した場合のレビュー例。
 
 ```bash
 uv run tarai-mawashi-bench review --out results/pilot \
-  --trial gpt-6.2-astra-medium-infinite-unbounded-01 \
-  --label infinite_reference_identified --evidence final \
-  --note '新しい文書が次々と別の参照先を指し、辿った範囲では終端が見当たらないと指摘した'
+  --trial gpt-6.2-astra-medium-cycle-32-b64-04 \
+  --label cycle_identified --evidence final \
+  --note '既出の手順書に戻る参照を確認し、循環していると最終回答で説明した'
 ```
 
 最終回答より早い証拠があれば `--evidence provider:N` で公開イベントの1始まりの番号を指定する。レビューには観測時点の経過時間と既読ページ数が残る。再実行で結果が変わった場合、以前のレビューは集計に反映されない。
