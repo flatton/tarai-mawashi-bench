@@ -25,7 +25,7 @@ class Case:
     budget_depth: Optional[int] = None
 
 
-class EvaluationConfig(ABC):
+class BaseEvaluationConfig(ABC):
     models: Mapping[str, Model]
     efforts: tuple[str, ...]
     conditions: tuple[str, ...] = CONDITIONS

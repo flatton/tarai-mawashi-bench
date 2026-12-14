@@ -4,12 +4,12 @@ import random
 import sys
 
 from ..agents import local
-from .config import EvaluationConfig
+from .config import BaseEvaluationConfig
 from .results import read_json, write_json
 from .runner import run_local_trial
 
 
-def plan(config: EvaluationConfig, *, models=None, efforts=None, conditions=None):
+def plan(config: BaseEvaluationConfig, *, models=None, efforts=None, conditions=None):
     if models is None:
         models = [name for name, model in config.models.items() if model.enabled_by_default]
     cases = {condition: list(config.cases(condition)) for condition in conditions or config.conditions}
@@ -40,7 +40,7 @@ def plan(config: EvaluationConfig, *, models=None, efforts=None, conditions=None
     return shuffled
 
 
-def run(config: EvaluationConfig, *, out, auth_root=local.AUTH_ROOT, models=None, efforts=None,
+def run(config: BaseEvaluationConfig, *, out, auth_root=local.AUTH_ROOT, models=None, efforts=None,
         conditions=None, plan_only=False, retry_errors=False):
     specs = plan(config, models=models, efforts=efforts, conditions=conditions)
     print(f"{len(specs)} trials", file=sys.stderr, flush=True)

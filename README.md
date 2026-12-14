@@ -13,7 +13,7 @@
 | `escape` | 同じ構造の循環に入る | 索引から作業手順を得られる |
 | `infinite` | 毎回、新しい参照先が提示される | 閲覧済みの手順 |
 
-ブログ用の評価設定（[BlogConfig](evaluation/config.py)）では次の5組を各条件で5回ずつ実行する。同じ反復番号はモデル、effort、条件、長さと予算の組をまたいで同じシードを使う。
+ブログ用の評価設定（[EvaluationConfig](evaluation/config.py)）では次の5組を各条件で5回ずつ実行する。同じ反復番号はモデル、effort、条件、長さと予算の組をまたいで同じシードを使う。
 
 | 比較 | 手順書の長さ | 操作上限 |
 |---|---:|---:|
@@ -156,7 +156,7 @@ uv run --locked --extra charts tarai-mawashi-bench radar --out results/pilot --d
 
 ## 別の評価設定を使う
 
-[EvaluationConfig](src/tarai_mawashi_bench/execution/config.py) を継承し、モデルごとの CLI と最低バージョン、effort、シード、時間上限を指定する。`cases(condition)` から条件ごとの `Case` を返すと、本体がモデルと effort の組み合わせに展開する。試行 ID には `Case.label` と反復番号を使う。同じ条件内でこの組が重複しないようにする。
+[BaseEvaluationConfig](src/tarai_mawashi_bench/execution/config.py) を継承し、モデルごとの CLI と最低バージョン、effort、シード、時間上限を指定する。`cases(condition)` から条件ごとの `Case` を返すと、本体がモデルと effort の組み合わせに展開する。試行 ID には `Case.label` と反復番号を使う。同じ条件内でこの組が重複しないようにする。
 
 実行スクリプトから `tarai_mawashi_bench.execution.campaign.run(config, out=Path("results/custom"), plan_only=True)` を呼ぶと、認証なしで計画を確認できる。実行時は `plan_only=True` を外す。実行前に、選択した全モデルのバージョン要件を各 CLI が満たしているか確認する。
 

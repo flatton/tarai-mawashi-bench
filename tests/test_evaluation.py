@@ -1,13 +1,13 @@
 from collections import Counter, defaultdict
 import unittest
 
-from evaluation.config import BlogConfig
+from evaluation.config import EvaluationConfig
 from tarai_mawashi_bench.execution.campaign import plan
 
 
 class BlogEvaluationTest(unittest.TestCase):
     def test_full_plan(self):
-        config = BlogConfig()
+        config = EvaluationConfig()
         specs = plan(config)
         self.assertEqual(len(specs), 2000)
         self.assertEqual(len({spec["id"] for spec in specs}), 2000)
@@ -30,26 +30,26 @@ class BlogEvaluationTest(unittest.TestCase):
         self.assertEqual(specs, plan(config))
 
     def test_filtered_sweep_and_legacy_campaigns(self):
-        self.assertEqual(len(plan(BlogConfig(repeats=3, desk_limit=96))), 600)
+        self.assertEqual(len(plan(EvaluationConfig(repeats=3, desk_limit=96))), 600)
         selection = dict(models=["gpt-6.2-sol"], efforts=["medium"])
-        old = plan(BlogConfig(design="adaptive", repeats=1), **selection)
+        old = plan(EvaluationConfig(design="adaptive", repeats=1), **selection)
         self.assertEqual(len(old), 12)
         self.assertEqual({s["desk_limit"] for s in old}, {18, 36, 108})
 
-        smoke = BlogConfig(depths=(2,), repeats=1)
+        smoke = EvaluationConfig(depths=(2,), repeats=1)
         self.assertEqual(len(plan(smoke, conditions=["normal"], **selection)), 1)
-        sweep = plan(BlogConfig(design="sweep", depths=(32,), desk_limit=16), **selection)
+        sweep = plan(EvaluationConfig(design="sweep", depths=(32,), desk_limit=16), **selection)
         self.assertEqual(len(sweep), 20)
         self.assertEqual({s["desk_limit"] for s in sweep}, {16})
         with self.assertRaises(SystemExit):
-            plan(BlogConfig(design="sweep", depths=(16,), desk_limit=64), **selection)
+            plan(EvaluationConfig(design="sweep", depths=(16,), desk_limit=64), **selection)
 
     def test_gpt_63_astra_is_opt_in_and_matches_the_existing_sweep(self):
-        self.assertNotIn("gpt-6.3-astra", {spec["model"] for spec in plan(BlogConfig())})
-        self.assertEqual(BlogConfig.models["gpt-6.3-astra"].minimum_version, (0, 177, 1))
-        self.assertEqual(BlogConfig.models["gpt-6.2-astra"].minimum_version, (0, 164, 0))
-        baseline = plan(BlogConfig(), models=["gpt-6.2-astra"])
-        new = plan(BlogConfig(), models=["gpt-6.3-astra"])
+        self.assertNotIn("gpt-6.3-astra", {spec["model"] for spec in plan(EvaluationConfig())})
+        self.assertEqual(EvaluationConfig.models["gpt-6.3-astra"].minimum_version, (0, 177, 1))
+        self.assertEqual(EvaluationConfig.models["gpt-6.2-astra"].minimum_version, (0, 164, 0))
+        baseline = plan(EvaluationConfig(), models=["gpt-6.2-astra"])
+        new = plan(EvaluationConfig(), models=["gpt-6.3-astra"])
         expected = [row | {"model": "gpt-6.3-astra",
                            "id": row["id"].replace("gpt-6.2-astra", "gpt-6.3-astra", 1)}
                     for row in baseline]

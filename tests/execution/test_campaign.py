@@ -4,10 +4,10 @@ import unittest
 from unittest.mock import patch
 
 from tarai_mawashi_bench.execution.campaign import plan, run
-from tarai_mawashi_bench.execution.config import Case, EvaluationConfig, Model
+from tarai_mawashi_bench.execution.config import BaseEvaluationConfig, Case, Model
 
 
-class ExampleConfig(EvaluationConfig):
+class ExampleConfig(BaseEvaluationConfig):
     models = {"first": Model("codex", (1, 0, 0)), "second": Model("codex", (1, 2, 0))}
     efforts = ("custom",)
     conditions = ("normal",)

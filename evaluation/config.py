@@ -2,11 +2,11 @@
 from dataclasses import dataclass
 from typing import Optional
 
-from tarai_mawashi_bench.execution.config import Case, EvaluationConfig, Model
+from tarai_mawashi_bench.execution.config import BaseEvaluationConfig, Case, Model
 
 
 @dataclass(frozen=True)
-class BlogConfig(EvaluationConfig):
+class EvaluationConfig(BaseEvaluationConfig):
     codex = Model("codex", (0, 164, 0))
     claude = Model("claude", (2, 1, 321))
     models = {
