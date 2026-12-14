@@ -4,7 +4,7 @@ import random
 import sys
 
 from .agents import local
-from .agents.commands import EFFORTS, MODELS
+from .agents.commands import DEFAULT_MODELS, EFFORTS, MODELS, MODEL_MIN_VERSIONS, versions_ok
 from .results import read_json, write_json
 from .scenarios.documents import CONDITIONS, DEPTHS
 
@@ -59,7 +59,7 @@ def plan(args):
         design = "adaptive" if args.depth or args.desk_limit is not None else "sweep"
     create_cases = sweep_cases if design == "sweep" else adaptive_cases
     specs = {}
-    for model in args.model or MODELS:
+    for model in args.model or DEFAULT_MODELS:
         for level in args.effort or EFFORTS:
             for condition in args.condition or CONDITIONS:
                 for case in create_cases(args, condition):
@@ -84,6 +84,11 @@ def run(args):
         return
     providers = sorted({spec["provider"] for spec in specs})
     versions = {provider: local.auth_check(args.auth_root, provider) for provider in providers}
+    for model in {spec["model"] for spec in specs} & MODEL_MIN_VERSIONS.keys():
+        provider = MODELS[model]
+        if not versions_ok(provider, versions[provider], model=model):
+            minimum = ".".join(map(str, MODEL_MIN_VERSIONS[model]))
+            raise SystemExit(f"{model} requires {provider} CLI {minimum}+ (found {versions[provider]}).")
     manifest = args.out / "manifest.json"
     campaign = {"version": 3, "runtime": "subscription-cli-mcp", "cli_versions": versions, "trials": specs}
     if manifest.exists():

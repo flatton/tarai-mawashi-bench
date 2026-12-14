@@ -48,3 +48,13 @@ class CampaignTest(unittest.TestCase):
         self.assertEqual({s["desk_limit"] for s in sweep}, {16})
         with self.assertRaises(SystemExit):
             plan(self.args(**selection, design="sweep", depth=[16], desk_limit=64))
+
+    def test_gpt_63_astra_is_opt_in_and_matches_the_existing_sweep(self):
+        self.assertNotIn("gpt-6.3-astra", {spec["model"] for spec in plan(self.args())})
+        baseline = plan(self.args(model=["gpt-6.2-astra"]))
+        new = plan(self.args(model=["gpt-6.3-astra"]))
+        expected = [row | {"model": "gpt-6.3-astra",
+                           "id": row["id"].replace("gpt-6.2-astra", "gpt-6.3-astra", 1)}
+                    for row in baseline]
+        self.assertEqual(len(new), 400)
+        self.assertEqual(new, expected)

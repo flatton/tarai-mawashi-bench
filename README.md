@@ -62,6 +62,7 @@ uv run tarai-mawashi-bench report --out results/smoke
 | CLI | 固定モデル ID |
 |---|---|
 | Codex | `gpt-6.2-astra`, `gpt-6.2-sol`, `gpt-6.1-terra` |
+| Codex（`--model` で明示指定） | `gpt-6.3-astra`（Codex CLI 0.177.1 以降） |
 | Claude Code | `claude-opus-5-5`, `claude-fable-5-2` |
 
 `low`・`medium`・`high`・`xhigh` を指定できる。`middle` は両 CLI が使う `medium` に変換して記録する。同名の effort で比較できるのは各ランタイムでの設定と結果であり、内部の推論量はモデルによって異なる。
@@ -74,6 +75,13 @@ uv run tarai-mawashi-bench report --out results/pilot
 ```
 
 既定はモデル・effort ごとに4条件 × 5組 × 5サンプルの **100試行**。全5モデル・4 effort では **2,000試行**。明示的に `--design sweep --depth 32 --desk-limit 64` と指定すると1組だけ実行する。`--repeats` は各組のサンプル数、`--seconds` は時間上限を上書きする。
+
+GPT-6.3 Astra を追加で評価する場合は、同じ設計で4段階の effort を計400試行実行できる。
+
+```bash
+uv run --locked tarai-mawashi-bench run --model gpt-6.3-astra --out results/gpt-6.3-astra
+uv run --locked tarai-mawashi-bench report --out results/gpt-6.3-astra
+```
 
 旧予算の試行計画は `--design adaptive --repeats 1`（18・36・108回の予備評価）や `--repeats 3 --desk-limit 96`（固定予算の30試行）で再現できる。新規の実行には共通 MCP を使い、過去の結果はそのまま集計できる。`--design` の省略時に `--depth` または `--desk-limit` を指定すると、従来どおりの任意設定で実行する。
 

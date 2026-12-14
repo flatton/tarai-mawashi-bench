@@ -1,5 +1,5 @@
 """Offline radar chart for the same rates as the text report."""
-from .agents.commands import EFFORTS, MODELS
+from .agents.commands import EFFORTS
 from .reporting import METRIC_NAMES, comparison_rows, load_groups
 
 AXES = (
@@ -7,7 +7,14 @@ AXES = (
     "別経路<br>予算内終了", "無限参照<br>予算内終了", "無限参照<br>正解",
 )
 BUDGET_AXES = {1, 4, 5}
-COLORS = dict(zip(MODELS, ("#007a70", "#2758a5", "#6f4a9a", "#a74b21", "#a43067")))
+COLORS = {
+    "gpt-6.2-astra": "#007a70",
+    "gpt-6.2-sol": "#2758a5",
+    "gpt-6.1-terra": "#6f4a9a",
+    "claude-opus-5-5": "#a74b21",
+    "claude-fable-5-2": "#a43067",
+    "gpt-6.3-astra": "#4e6400",
+}
 LINE_STYLES = dict(zip(EFFORTS, ("dot", "solid", "dash", "dashdot")))
 
 
