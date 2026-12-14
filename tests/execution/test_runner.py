@@ -3,7 +3,7 @@ import sys
 import tempfile
 import unittest
 
-from tarai_mawashi_bench.runner import run_trial
+from tarai_mawashi_bench.execution.runner import run_trial
 
 
 MCP_AGENT = r"""

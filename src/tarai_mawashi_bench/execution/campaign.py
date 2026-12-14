@@ -3,10 +3,11 @@ import json
 import random
 import sys
 
-from .agents import local
-from .agents.commands import DEFAULT_MODELS, EFFORTS, MODELS, MODEL_MIN_VERSIONS, versions_ok
+from ..agents import local
+from ..agents.commands import DEFAULT_MODELS, EFFORTS, MODELS, MODEL_MIN_VERSIONS, versions_ok
 from .results import read_json, write_json
-from .scenarios.documents import CONDITIONS, DEPTHS
+from .runner import run_local_trial
+from ..scenarios.documents import CONDITIONS, DEPTHS
 
 SWEEP_PAIRS = ((8, 32), (16, 32), (32, 32), (32, 16), (32, 64))
 SWEEP_REPEATS = 5
@@ -104,7 +105,7 @@ def run(args):
             if not args.retry_errors or status in ("agent_finished", "desk_budget", "time_budget"):
                 failed |= status not in ("agent_finished", "desk_budget", "time_budget")
                 continue
-        record = local.trial(args.auth_root, spec, versions[spec["provider"]])
+        record = run_local_trial(args.auth_root, spec, versions[spec["provider"]])
         write_json(path, record)
         status = record["stop"]
         print(f"[{index}/{len(specs)}] {spec['id']}: {status}", flush=True)

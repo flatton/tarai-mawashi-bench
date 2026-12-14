@@ -4,9 +4,9 @@ from pathlib import Path
 
 from .agents import local
 from .agents.commands import EFFORTS, MODELS
-from .campaign import run
-from .radar import radar
-from .reporting import REVIEW_LABELS, report, review
+from .execution.campaign import run
+from .reporting.radar import radar
+from .reporting.metrics import REVIEW_LABELS, report, review
 from .scenarios.documents import CONDITIONS, DEPTHS
 
 

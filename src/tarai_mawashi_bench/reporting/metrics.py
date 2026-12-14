@@ -5,8 +5,8 @@ import hashlib
 from pathlib import Path
 import statistics
 
-from .results import read_json, write_json
-from .scenarios.documents import CONDITIONS
+from ..execution.results import read_json, write_json
+from ..scenarios.documents import CONDITIONS
 
 REVIEW_LABELS = (
     "cycle_identified", "infinite_reference_identified", "no_progress_identified", "other", "unobserved",

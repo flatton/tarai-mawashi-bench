@@ -155,15 +155,16 @@ uv run --locked --extra charts tarai-mawashi-bench radar --out results/pilot --d
 
 ```text
 src/tarai_mawashi_bench/
-├── agents/        CLI の起動、サブスクリプション認証、イベントの正規化
-├── scenarios/     4つの手順書条件と、共通の MCP desk
-├── campaign.py    試行計画、全体の実行と再開
-├── runner.py      単一試行の環境、予算、外部採点
-├── results.py     結果ファイルの読み書き
-├── reporting.py   根拠付きレビューと比較表
-├── radar.py       モデルと effort のレーダーチャート
+├── agents/        CLI のコマンド生成、認証、イベントの正規化
+├── scenarios/     手順書の生成と共通の MCP desk
+├── execution/     試行の計画・実行・再開、操作予算の管理、結果の保存
+├── reporting/     レビュー、指標の集計、比較表とレーダーチャートの生成
 └── cli.py         コマンドラインの入り口
-tests/             シナリオ、実行、CLI アダプターのテスト
+tests/
+├── agents/
+├── scenarios/
+├── execution/
+└── reporting/
 results/           試行結果とレビューの出力先（実行時に生成）
 ```
 

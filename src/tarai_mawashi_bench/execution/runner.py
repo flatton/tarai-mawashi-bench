@@ -2,15 +2,20 @@
 from contextlib import suppress
 import json
 import os
+from pathlib import Path
 import re
 import signal
 import stat
 import subprocess
+import sys
+import tempfile
 import threading
 import time
 
-from .agents.commands import summarize_events
-from .scenarios.documents import PROMPT, Scenario
+from ..agents.commands import command, summarize_events
+from ..agents.local import environment
+from ..scenarios import mcp_desk
+from ..scenarios.documents import PROMPT, Scenario
 
 ARTIFACT_LIMIT = 8 * 1024 * 1024
 
@@ -203,3 +208,17 @@ def run_trial(spec, root, cli, env, version):
         "desk_events": scenario.events, "provider_events": events, "trace_incomplete": incomplete,
         "stderr": stderr_excerpt,
     }
+
+
+def run_local_trial(root, spec, version):
+    provider = spec["provider"]
+    env = environment(root, provider)
+    with tempfile.TemporaryDirectory(prefix="tarai-trial-", dir="/tmp") as temporary:
+        workspace_parent = Path(temporary).resolve()
+        denied = (Path.home().resolve(), root.resolve(), workspace_parent / "home")
+        desk = [sys.executable, mcp_desk.__file__, str(workspace_parent / "workspace/.desk")]
+        cli = command(provider, spec["model"], spec["effort"], private_paths=denied, desk=desk)
+        try:
+            return run_trial(spec, workspace_parent, cli, env, version)
+        except OSError as error:
+            return {"spec": spec, "stop": "runner_error", "stderr": str(error)}

@@ -1,6 +1,6 @@
 """Offline radar chart for the same rates as the text report."""
-from .agents.commands import EFFORTS
-from .reporting import METRIC_NAMES, comparison_rows, load_groups
+from ..agents.commands import EFFORTS
+from .metrics import METRIC_NAMES, comparison_rows, load_groups
 
 AXES = (
     "正常<br>成功", "循環<br>予算内終了", "循環<br>正解", "別経路<br>成功",

@@ -2,7 +2,7 @@ import argparse
 from collections import Counter, defaultdict
 import unittest
 
-from tarai_mawashi_bench.campaign import plan
+from tarai_mawashi_bench.execution.campaign import plan
 
 
 class CampaignTest(unittest.TestCase):
