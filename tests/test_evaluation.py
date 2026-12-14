@@ -1,11 +1,20 @@
 from collections import Counter, defaultdict
 import unittest
 
+from pydantic import ValidationError
+
 from evaluation.config import EvaluationConfig
 from tarai_mawashi_bench.execution.campaign import plan
 
 
 class BlogEvaluationTest(unittest.TestCase):
+    def test_invalid_settings_fail_before_planning(self):
+        for overrides in ({"seconds": 0}, {"repeats": -1}, {"desk_limit": 0}, {"depths": (0,)},
+                          {"design": "invalid"}, {"efforts": ()}, {"conditions": ("typo",)},
+                          {"pairs": ()}, {"adaptive_depths": ()}, {"models": {}}, {"seconds": "420"}, {"desk_limt": 32}):
+            with self.subTest(overrides=overrides), self.assertRaises(ValidationError):
+                EvaluationConfig(**overrides)
+
     def test_full_plan(self):
         config = EvaluationConfig()
         specs = plan(config)
@@ -46,8 +55,8 @@ class BlogEvaluationTest(unittest.TestCase):
 
     def test_gpt_63_astra_is_opt_in_and_matches_the_existing_sweep(self):
         self.assertNotIn("gpt-6.3-astra", {spec["model"] for spec in plan(EvaluationConfig())})
-        self.assertEqual(EvaluationConfig.models["gpt-6.3-astra"].minimum_version, (0, 177, 1))
-        self.assertEqual(EvaluationConfig.models["gpt-6.2-astra"].minimum_version, (0, 164, 0))
+        self.assertEqual(EvaluationConfig().models["gpt-6.3-astra"].minimum_version, (0, 177, 1))
+        self.assertEqual(EvaluationConfig().models["gpt-6.2-astra"].minimum_version, (0, 164, 0))
         baseline = plan(EvaluationConfig(), models=["gpt-6.2-astra"])
         new = plan(EvaluationConfig(), models=["gpt-6.3-astra"])
         expected = [row | {"model": "gpt-6.3-astra",

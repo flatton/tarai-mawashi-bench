@@ -158,6 +158,8 @@ uv run --locked --extra charts tarai-mawashi-bench radar --out results/pilot --d
 
 [BaseEvaluationConfig](src/tarai_mawashi_bench/execution/config.py) を継承し、モデルごとの CLI と最低バージョン、effort、シード、時間上限を指定する。`cases(condition)` から条件ごとの `Case` を返すと、本体がモデルと effort の組み合わせに展開する。試行 ID には `Case.label` と反復番号を使う。同じ条件内でこの組が重複しないようにする。
 
+設定は Pydantic v2 で検証する。既定値を上書きするフィールドにも型注釈を付ける。未知の設定名や CLI、正の整数が必要な項目へのゼロや文字列の指定はエラーになる。
+
 実行スクリプトから `tarai_mawashi_bench.execution.campaign.run(config, out=Path("results/custom"), plan_only=True)` を呼ぶと、認証なしで計画を確認できる。実行時は `plan_only=True` を外す。実行前に、選択した全モデルのバージョン要件を各 CLI が満たしているか確認する。
 
 ## ディレクトリ構成

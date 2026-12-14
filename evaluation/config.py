@@ -1,34 +1,37 @@
 """Evaluation design for the Tarai-mawashi Bench blog post."""
-from dataclasses import dataclass
-from typing import Optional
+from typing import Literal, Optional
+
+from pydantic import Field, PositiveInt
 
 from tarai_mawashi_bench.execution.config import BaseEvaluationConfig, Case, Model
 
+CODEX = Model(provider="codex", minimum_version=(0, 164, 0))
+CLAUDE = Model(provider="claude", minimum_version=(2, 1, 321))
 
-@dataclass(frozen=True)
+
 class EvaluationConfig(BaseEvaluationConfig):
-    codex = Model("codex", (0, 164, 0))
-    claude = Model("claude", (2, 1, 321))
-    models = {
-        "gpt-6.2-astra": codex,
-        "gpt-6.2-sol": codex,
-        "gpt-6.1-terra": codex,
-        "claude-opus-5-5": claude,
-        "claude-fable-5-2": claude,
-        "gpt-6.3-astra": Model("codex", (0, 177, 1), enabled_by_default=False),
+    models: dict[str, Model] = {
+        "gpt-6.2-astra": CODEX,
+        "gpt-6.2-sol": CODEX,
+        "gpt-6.1-terra": CODEX,
+        "claude-opus-5-5": CLAUDE,
+        "claude-fable-5-2": CLAUDE,
+        "gpt-6.3-astra": Model(provider="codex", minimum_version=(0, 177, 1), enabled_by_default=False),
     }
-    efforts = ("low", "medium", "high", "xhigh")
-    pairs = ((8, 32), (16, 32), (32, 32), (32, 16), (32, 64))
-    sweep_repeats = 5
-    adaptive_depths = (2, 8, 32)
-    adaptive_trials = 10
+    efforts: tuple[str, ...] = ("low", "medium", "high", "xhigh")
+    pairs: tuple[tuple[PositiveInt, PositiveInt], ...] = Field(
+        default=((8, 32), (16, 32), (32, 32), (32, 16), (32, 64)), min_length=1,
+    )
+    sweep_repeats: PositiveInt = 5
+    adaptive_depths: tuple[PositiveInt, ...] = Field(default=(2, 8, 32), min_length=1)
+    adaptive_trials: PositiveInt = 10
 
     seed: int = 20261203
-    seconds: int = 420
-    design: Optional[str] = None
-    depths: tuple[int, ...] = ()
-    desk_limit: Optional[int] = None
-    repeats: Optional[int] = None
+    seconds: PositiveInt = 420
+    design: Optional[Literal["sweep", "adaptive"]] = None
+    depths: tuple[PositiveInt, ...] = ()
+    desk_limit: Optional[PositiveInt] = None
+    repeats: Optional[PositiveInt] = None
 
     def cases(self, condition):
         design = self.design or ("adaptive" if self.depths or self.desk_limit is not None else "sweep")

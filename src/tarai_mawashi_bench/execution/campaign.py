@@ -16,8 +16,6 @@ def plan(config: BaseEvaluationConfig, *, models=None, efforts=None, conditions=
     specs = {}
     for name in models:
         provider = config.models[name].provider
-        if provider not in local.PROVIDERS:
-            raise ValueError(f"Unsupported CLI: {provider}")
         for level in efforts or config.efforts:
             for condition, tasks in cases.items():
                 for task in tasks:

@@ -3,22 +3,35 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
+from pydantic import PositiveInt, ValidationError
+
 from tarai_mawashi_bench.execution.campaign import plan, run
 from tarai_mawashi_bench.execution.config import BaseEvaluationConfig, Case, Model
 
 
 class ExampleConfig(BaseEvaluationConfig):
-    models = {"first": Model("codex", (1, 0, 0)), "second": Model("codex", (1, 2, 0))}
-    efforts = ("custom",)
-    conditions = ("normal",)
-    seconds = 9
-    seed = 123
+    models: dict[str, Model] = {
+        "first": Model(provider="codex", minimum_version=(1, 0, 0)),
+        "second": Model(provider="codex", minimum_version=(1, 2, 0)),
+    }
+    efforts: tuple[str, ...] = ("custom",)
+    conditions: tuple[str, ...] = ("normal",)
+    seconds: PositiveInt = 9
+    seed: int = 123
 
     def cases(self, condition):
         yield Case(label="short", depth=3, repeat=1, seed=str(self.seed), desk_limit=7)
 
 
 class CampaignTest(unittest.TestCase):
+    def test_model_and_case_validation(self):
+        with self.assertRaises(ValidationError):
+            Model(provider="unsupported", minimum_version=(1, 0, 0))
+        with self.assertRaises(ValidationError):
+            Model(provider="codex", minimum_version=(1, -1, 0))
+        with self.assertRaises(ValidationError):
+            Case(label="short", depth=0, repeat=1, seed="test", desk_limit=7)
+
     def test_external_config(self):
         trial, = plan(ExampleConfig(), models=["first"])
         self.assertEqual(trial, {
