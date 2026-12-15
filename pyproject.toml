@@ -1,0 +1,21 @@
+[project]
+name = "tarai-mawashi-bench"
+version = "0.1.0"
+description = "Benchmark coding agents on chains of document references"
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+requires-python = ">=3.9"
+dependencies = [
+    "pydantic>=2.10,<3",
+]
+
+[project.optional-dependencies]
+charts = ["plotly>=6,<7"]
+
+[project.scripts]
+tarai-mawashi-bench = "tarai_mawashi_bench.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.9,<0.14"]
+build-backend = "uv_build"
